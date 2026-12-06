@@ -78,7 +78,7 @@ kbd{font:13px Silkscreen,monospace;border:1px solid var(--line);border-radius:4p
 <button class="wake" id="wake"><span>Toucher pour réveiller</span></button>
 </div>
 <div class="shadow"></div>
-<p class="ver" id="ver">Version du 7 déc. 2026, 00 h 21</p>
+<p class="ver" id="ver">Version du 7 déc. 2026, 00 h 32</p>
 
 </div>
 <div>
@@ -196,7 +196,8 @@ function byteBar(t,p,dur){const N=16384,buf=ctx.createBuffer(1,N,N/dur),d=buf.ge
  s.connect(f);f.connect(g);route(g,F.hx-.5,.08,.12);s.start(t);s.stop(t+dur)}
 function P(){return{dens:cl(.2+.55*F.mot+.3*F.amb),br:cl(.15+.55*F.light+.3*(1-F.hy)),mut:S.hold?0:cl(.02+.35*F.mot+.5*impulse),space:cl(.85-.5*F.amb),pan:(F.hx-.5)*1.6}}
 function mutate(n){if(S.hold)return;for(let k=0;k<n;k++){
- ap[(rnd()*16)|0]=acidStep0();bA[1+((rnd()*15)|0)]=pick([0,2,4,7,3,-3]);const j=(rnd()*13)|0;bB[j]=pick([0,2,4,6,7,9]);bBg[j]=!bBg[j];bal[(rnd()*8)|0]=(rnd()*7)|0}}
+ ap[(rnd()*16)|0]=acidStep0();bA[1+((rnd()*15)|0)]=pick([0,2,4,7,3,-3]);const j=(rnd()*13)|0;bB[j]=pick([0,2,4,6,7,9]);bBg[j]=!bBg[j];bal[(rnd()*8)|0]=(rnd()*7)|0;
+ brumeMut();const tb=(rnd()*16)|0,tj=(rnd()*6)|0;if(tune[tb][tj]&&tb%8!=7)tune[tb][tj].d=cl(tune[tb][tj].d+pick([-1,1,2]),0,12);cell[(rnd()*12)|0]=pick([0,1,2,3,4,5,7]);if(rnd()<.2)fig=pick(FIG)}}
 // ---------- les styles ----------
 const PLAY=[
  (s,bar,t,p,sd)=>{ // ACID : ligne 303 générée et mutée, kick 909, clap
@@ -249,10 +250,100 @@ const FILL=[
  (t,p,sd)=>{for(let i=0;i<6;i++)vc(t+i*sd/2,mtof(note(i*2,root+12)),{type:'square',cut:2500,em:2,q:3,v:.05,d:.2,pan:i%2?.5:-.5,dl:.5})},
  (t,p,sd)=>{gong(t,gf(0,-2),.4);for(let i=0;i<8;i++)bell(t+i*sd/2,gf(7-i,1),.045,.8,.4,i%2?.5:-.5,3.5)},
  (t,p,sd)=>{if(!S.hold){bf=(bf+1+((rnd()*(BB.length-1))|0))%BB.length;bt=(bt>>14)<<14}clap(t,.3)}];
+// ---------- styles ajoutés : BRUME, PULSE (v1), IRLANDE, PHASE, BAROQUE ----------
+function pluck(t,m,v,pan,rv,dl,br){const f=mtof(m),c=ctx.createOscillator(),mo=ctx.createOscillator(),mg=ctx.createGain(),g=ctx.createGain();
+ c.frequency.value=f;mo.frequency.value=f*2;mg.gain.setValueAtTime(f*(.6+br*3),t);mg.gain.exponentialRampToValueAtTime(f*.03,t+.45);
+ mo.connect(mg);mg.connect(c.frequency);c.connect(g);adsr(g,t,.004,v,1.3);route(g,pan,rv,dl);c.start(t);mo.start(t);c.stop(t+1.5);mo.stop(t+1.5);ring(m,pan,0,t)}
+function bass(t,m,v,d){const o=ctx.createOscillator(),s=ctx.createOscillator(),g=ctx.createGain();o.type='triangle';o.frequency.value=mtof(m);s.frequency.value=mtof(m-12);
+ adsr(g,t,.01,v,d);o.connect(g);s.connect(g);route(g,0,0,0);for(const x of[o,s]){x.start(t);x.stop(t+d+.1)}ring(m+24,0,2,t)}
+// flûte : sinus + souffle, vibrato qui arrive doucement
+function flute(t,f,d,v,pan){const o=ctx.createOscillator(),o2=ctx.createOscillator(),g=ctx.createGain(),g2=ctx.createGain(),lf=ctx.createOscillator(),lg=ctx.createGain();
+ o.frequency.value=f;o2.type='triangle';o2.frequency.value=f*2;g2.gain.value=.12;lf.frequency.value=5.3;
+ lg.gain.setValueAtTime(0,t);lg.gain.linearRampToValueAtTime(f*.007,t+Math.min(d,.35)+.01);lf.connect(lg);lg.connect(o.frequency);
+ o.connect(g);o2.connect(g2);g2.connect(g);g.gain.setValueAtTime(0,t);g.gain.linearRampToValueAtTime(v,t+.035);g.gain.setValueAtTime(v*.85,t+Math.max(.04,d-.03));g.gain.linearRampToValueAtTime(0,t+d+.06);
+ route(g,pan,.35,.08);for(const x of[o,o2,lf]){x.start(t);x.stop(t+d+.1)}nz(t,'bandpass',Math.min(9000,f*3),v*.35,.07,pan,.2);ring(ftom(f),pan,1,t)}
+const ftom=f=>69+12*Math.log2(f/440);
+// harpe et clavecin : cordes pincées (soustractif, attaque brillante)
+const harp=(t,m,v,pan)=>{vc(t,mtof(m),{type:'triangle',cut:900,em:4,q:1,v,d:1.4,pan,rv:.45});ring(m,pan,0,t)};
+const harpsi=(t,m,v,pan,br)=>{vc(t,mtof(m),{type:'sawtooth',cut:1400+br*2500,em:2.2,q:2,v,d:.45,pan,rv:.25});vc(t,mtof(m+12),{type:'square',cut:3000,em:1.5,q:1,v:v*.25,d:.18,pan,rv:.1});ring(m,pan,0,t)};
+// archet (violon, violoncelle) : dent de scie filtrée, attaque lente, vibrato
+function bow(t,m,d,v,pan,cut=2600){const o=ctx.createOscillator(),f=ctx.createBiquadFilter(),g=ctx.createGain(),lf=ctx.createOscillator(),lg=ctx.createGain(),fr=mtof(m);
+ o.type='sawtooth';o.frequency.value=fr;f.type='lowpass';f.frequency.value=cut;f.Q.value=1.2;lf.frequency.value=5.6;lg.gain.setValueAtTime(0,t);lg.gain.linearRampToValueAtTime(fr*.006,t+.3);
+ lf.connect(lg);lg.connect(o.frequency);g.gain.setValueAtTime(0,t);g.gain.linearRampToValueAtTime(v,t+.09);g.gain.setValueAtTime(v,t+Math.max(.1,d-.08));g.gain.linearRampToValueAtTime(0,t+d+.12);
+ o.connect(f);f.connect(g);route(g,pan,.45,0);for(const x of[o,lf]){x.start(t);x.stop(t+d+.15)}ring(m,pan,3,t)}
+// marimba : sinus + partiel à 4x très court, maillet plus ou moins dur
+function marimba(t,m,v,pan,hard){const f=mtof(m);for(const [r,vv,d] of [[1,v,.55],[3.99,v*(.15+hard*.4),.08],[9.9,v*hard*.12,.03]]){const o=ctx.createOscillator(),g=ctx.createGain();o.frequency.value=f*r;adsr(g,t,.001,vv,d);o.connect(g);route(g,pan,.25,0);o.start(t);o.stop(t+d+.05)}ring(m,pan,0,t)}
+// --- BRUME : boucles de longueurs premières (v1) ---
+let chord=0,reg=(rnd()*65535)|0;
+const LENS=[5,7,11,13],OCT=[12,24,12,0];
+let loops=LENS.map(l=>Array.from({length:l},()=>({d:(rnd()*8)|0,r:rnd()})));
+function tm(mut){let b=(reg>>15)&1;if(rnd()<mut)b^=1;reg=((reg<<1)|b)&65535;return reg&255}
+function brumeMut(){const L=loops[(rnd()*4)|0];L[(rnd()*L.length)|0]={d:(rnd()*9)|0,r:rnd()};reg^=(rnd()*65535)&0x0f0f}
+// --- IRLANDE : gigue AABB générée ---
+const JR=[[1,1,1,1,1,1],[1,1,1,2,0,1],[2,0,1,1,1,1],[2,0,1,2,0,1]],JPROG=[0,0,6,0,0,0,4,0,0,4,0,6,0,4,4,0];
+function tuneGen(){const bars=[];let d=4;for(let b=0;b<16;b++){const B=b>=8,ch=JPROG[b],last=b%8==7,lo=B?3:0,hi=B?12:9,r=last?[2,0,1,3,0,0]:pick(JR),ns=[];
+ for(let i=0;i<6;i++){if(!r[i]){ns.push(null);continue}
+  if(i%3==0){const c=[ch,ch+2,ch+4,ch+7,ch+9,ch+11].filter(x=>x>=lo&&x<=hi);d=rnd()<.3?pick(c):c.reduce((a,x)=>Math.abs(x-d)<Math.abs(a-d)?x:a,c[0])}
+  else d=cl(d+pick([-1,1,-1,1,2,-2]),lo,hi);
+  if(last&&i==3)d=B?7:0;ns.push({d,l:r[i]})}bars.push(ns)}return bars}
+let tune=tuneGen();
+const IRS=[[0,2,3,5,7,9,10],[0,2,4,5,7,9,10]];
+const irN=(d,base=62)=>{const sc=IRS[F.light>.5?1:0];return base+12*Math.floor(d/7)+sc[((d%7)+7)%7]};
+// --- PHASE : cellule de 12 notes jouée par deux marimbas, la 2e glisse d'un pas toutes les 4 mesures ---
+const cellGen=()=>Array.from({length:12},(_,i)=>i%2==0?pick([0,2,4,7]):pick([1,3,4,5,6,8]));
+let cell=cellGen(),shift=0,phCh=0;
+// --- BAROQUE : cycle de quintes descendantes en mineur, figuration au clavecin, basse marchante, violon ---
+const BQ=[0,3,6,2,5,1,4,0],FIG=[[0,1,2,3,2,1,2,3],[0,2,1,2,3,2,1,2],[0,1,2,3,4,2,3,4],[5,4,3,2,3,2,1,2],[0,2,4,2,3,1,2,0]];
+let fig=FIG[0],vlast=74;
+function bqTones(r,base){const sc=[0,2,3,5,7,8,10];const tone=d=>{let m=base+12*Math.floor(d/7)+sc[((d%7)+7)%7];if(r==4&&((d-r)%7+7)%7==2)m+=1;return m};
+ return [r,r+2,r+4,r+7,r+9,r+11].map(tone)}
+STY.push({n:'BRUME',bpm:84,rv:.4,fb:.3,trim:4},{n:'PULSE',bpm:108,rv:.2,fb:.25,trim:1.6},
+ {n:'IRLANDE',bpm:112,rv:.3,fb:.12,trim:2.3,div:3},{n:'PHASE',bpm:116,rv:.35,fb:.1,trim:2.4},{n:'BAROQUE',bpm:76,rv:.45,fb:0,trim:4.2});
+PLAY.push(
+ (s,bar,t,p,sd,st)=>{ // BRUME
+  if(s==0&&bar%2==0&&!S.hold)chord=[0,3,4,5,2][(rnd()*5)|0];
+  if(s%2==0){const e=st/2;loops.forEach((L,i)=>{const c=L[e%L.length];if(c.r<p.dens*.85)pluck(t,note(c.d+chord)+OCT[i],.11-.015*i,p.pan*(i%2?.8:-.8),.45+p.space*.45,i==1?.25:0,p.br*.7)})}
+  if(s==0&&bar%2==0)pad(t,[0,2,4].map(d=>note(chord+d)-12),sd*32,.022,p.br)},
+ (s,bar,t,p,sd)=>{ // PULSE
+  if(s==0&&bar%2==0&&!S.hold)chord=[0,3,4,5,2][(rnd()*5)|0];
+  const v=tm(p.mut);if(v/255<p.dens+.1)pluck(t,note(v%10)+12,.08,p.pan+(v%3-1)*.2,.25+p.space*.2,.15,p.br);
+  if(eu(s,4))kick(t,.6,130,42,.32);
+  if(eu(s,4+Math.round(p.dens*9)))nz(t,'highpass',8000,.04,.03,.3);
+  if(s==4||s==12)nz(t,'bandpass',1400,.18,.09,0,.3,.1);
+  if(eu((s+2)%16,3))bass(t,root-12+(s>8?MODES[mode][2]:0),.28,sd*1.5);
+  if(s==0&&bar%4==0)pad(t,[0,2,4].map(d=>note(chord+d)-12),sd*64,.012,p.br)},
+ (s,bar,t,p,sd,st)=>{ // IRLANDE : 12 pas par mesure = 2 mesures de 6/8
+  const j=st%6,jb=Math.floor(st/6)%32,tb=jb<16?jb%8:8+jb%8,n=tune[tb][j],ch=JPROG[tb];
+  if(n){const f=mtof(irN(n.d));if(rnd()<.18+p.mut*.6&&n.l>=1)flute(t-.03,mtof(irN(n.d+1)),.025,.06,-.15);flute(t,f,n.l*sd*.92,.11,-.15)}
+  if(p.dens>.25){const arp=[ch-7,ch-3,ch,ch+2,ch+4,ch][j];if(j%3==0||p.dens>.45)harp(t,irN(arp,50),j==0?.12:.07,.35)}
+  if(st%12==0)pad(t,[38,45,50],sd*14,.01,.15);
+  if(p.dens>.38){if(j%3==0)kick(t,j==0?.32:.22,110,62,.18);else if(eu(j,2,3)||p.dens>.6)nz(t,'bandpass',500+(j%2)*300,.1,.04,.2)}},
+ (s,bar,t,p,sd,st)=>{ // PHASE
+  if(s==0&&bar%4==0&&bar&&!S.hold)shift=(shift+1)%12;
+  if(s==0&&bar%8==0&&!S.hold)phCh=pick([0,3,5,-2]);
+  const a=cell[st%12],b=cell[(st+shift)%12],base=root+12+phCh;
+  marimba(t,note(a,base),.13,-.55,.2+p.br*.6);
+  if(p.dens>.3)marimba(t,note(b,base),.11,.55,.2+p.br*.6);
+  if(s%2==0){const sw=.5-.5*Math.cos(((st%32)/32)*Math.PI*2);[0,2,4].forEach((d,i)=>vc(t,mtof(note(d+phCh,root)),{type:'sawtooth',cut:900+p.br*1400,em:1,q:.5,v:.012+.02*sw*p.dens,d:sd*1.6,a:.02,pan:(i-1)*.5,rv:.4}))}
+  if(s==0)bow(t,note(phCh,root-24),sd*15,.07,0,700)},
+ (s,bar,t,p,sd)=>{ // BAROQUE
+  if(s==0&&bar%8==0&&!S.hold)fig=pick(FIG);
+  const r=BQ[bar%8],nr=BQ[(bar+1)%8],T=bqTones(r,root+12),B=bqTones(r,root-12);
+  harpsi(t,T[fig[s%8]],.07,.3,p.br);
+  if(s%4==0){const k=s/4,w=[B[0],B[1],B[2],bqTones(nr,root-12)[0]+(k==3?pick([-1,1,2]):0)][k];bow(t,w,sd*3.6,.08,-.3,1100);ring(w,-.3,2,t)}
+  if(p.dens>.4&&s%8==0){const c=T.slice(2,6).map(m=>m+12);const nx=c.reduce((a,x)=>Math.abs(x-vlast)<Math.abs(a-vlast)?x:a,c[0]);
+   if(s==0&&rnd()<.5&&!S.hold){bow(t,vlast,sd*4,.07,-.05);bow(t+sd*4,nx,sd*4,.07,-.05)}else bow(t,nx,sd*8,.07,-.05);vlast=nx}
+  if(p.dens>.65&&s%2==1)harpsi(t,T[(fig[s%8]+2)%6]+12,.03,-.4,p.br)});
+FILL.push(
+ (t,p,sd)=>{for(let i=0;i<5;i++)pluck(t+i*sd/2,note(chord+i*2)+24,.09,p.pan,.5,.4,p.br)},
+ (t,p,sd)=>{for(let i=0;i<5;i++)pluck(t+i*sd/2,note(chord+i*2)+24,.09,p.pan,.5,.4,p.br)},
+ (t,p,sd)=>{for(let i=0;i<3;i++)flute(t+i*sd/2,mtof(irN(7+i)),sd*.45,.09,-.15);kick(t,.35,110,62,.18)},
+ (t,p,sd)=>{if(!S.hold)shift=(shift+1)%12;for(let i=0;i<4;i++)marimba(t+i*sd,note(7-i*2,root+24),.1,0,.9)},
+ (t,p,sd)=>{for(let i=0;i<6;i++)harpsi(t+i*sd/2,note(9-i,root+12),.06,.2,1)});
 let next=0,step=0,fill=false;
-function sched(){while(next<ctx.currentTime+.12){play(step,next);next+=60/S.bpm/4;step++}}
+function sched(){while(next<ctx.currentTime+.12){play(step,next);next+=60/S.bpm/(STY[S.style].div||4);step++}}
 function play(st,t){
- const s=st%16,bar=Math.floor(st/16),p=P(),sd=60/S.bpm/4;
+ const dv=STY[S.style].div||4,spb=4*dv,s=st%spb,bar=Math.floor(st/spb),p=P(),sd=60/S.bpm/dv;
  if(s==0){if(!S.hold)mode=F.light<.33?0:F.light<.66?1:2;
   if(bar%16==0&&bar&&!S.hold&&rnd()<.3+p.mut){root+=pick([-5,5,7,-7,2,-2]);if(root<44)root+=12;if(root>53)root-=12}
   if(rnd()<p.mut*1.5)mutate(1)}
@@ -326,7 +417,12 @@ function variation(){const h=S.hold;S.hold=false;
  else if(S.style==1){dubPat=pick(DPATS);dubRoot=pick([0,5,-2,3])}
  else if(S.style==2){bA=bA.map((_,i)=>i%4==0?0:pick([0,0,2,4,7,3,6,-3]));bB=bB.map(()=>pick([0,2,4,6,7,9,11]));bBg=bB.map(()=>rnd()<.6)}
  else if(S.style==3)bal=balGen();
- else{bf=(bf+1+((rnd()*(BB.length-1))|0))%BB.length;bt=0}
+ else if(S.style==4){bf=(bf+1+((rnd()*(BB.length-1))|0))%BB.length;bt=0}
+ else if(S.style==5)loops=LENS.map(l=>Array.from({length:l},()=>({d:(rnd()*8)|0,r:rnd()})));
+ else if(S.style==6)reg=(rnd()*65535)|0;
+ else if(S.style==7)tune=tuneGen();
+ else if(S.style==8){cell=cellGen();shift=0}
+ else fig=pick(FIG);
  S.hold=h;peb.animate?.([{filter:'brightness(1.4)'},{filter:'none'}],{duration:300})}
 function hold(){S.hold=!S.hold;oled()}
 function press(el,{down,short,long,longMs=600}){let t0=0,tm=[],fired=false;
