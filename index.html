@@ -1,0 +1,276 @@
+<!DOCTYPE html>
+<html lang="fr"><head><meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1">
+<title>Galet</title>
+<link rel="preconnect" href="https://fonts.googleapis.com"><link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
+<link href="https://fonts.googleapis.com/css2?family=Outfit:wght@400;600;700&family=Silkscreen&display=swap" rel="stylesheet">
+<style>
+/* VOICE: objet d'atelier, calme et nocturne, on joue avant de lire
+IDEA: le galet lui-même, posé sur la table, qui écoute et regarde
+PICTURE: le galet en grand, ondes vivantes, écran OLED, 3 boutons
+COLOUR and TYPE: basalte sur nuit bleu-vert, accent phosphore de l'OLED ; Outfit + Silkscreen
+LAYOUT: galet à gauche (en haut sur mobile), capteurs à droite, correspondances dessous */
+:root{color-scheme:light dark;--bg:light-dark(#e3e8e5,#0b1315);--ink:light-dark(#0f1a1c,#e6efec);--mute:light-dark(#4b5c5d,#93a6a3);--panel:light-dark(#f5f7f5,#112023);--line:light-dark(#c4cec9,#1e3236);--acc:light-dark(#08804f,#7dffb4);--warn:light-dark(#a3471b,#ffb38a)}
+:root[data-theme=light]{color-scheme:light}:root[data-theme=dark]{color-scheme:dark}
+*{box-sizing:border-box;min-width:0}
+body{margin:0;background:var(--bg);color:var(--ink);font:16px/1.55 Outfit,system-ui,sans-serif;overflow-x:clip}
+.band{padding:clamp(24px,4vw,56px) max(5vw,16px)}
+.in{max-width:1240px;margin:auto}
+h1{font-size:clamp(32px,5vw,48px);line-height:1.05;margin:0 0 8px;text-wrap:balance;font-weight:700}
+h2{font-size:22px;margin:0 0 12px}
+.lede{color:var(--mute);max-width:62ch;margin:0}
+.wrap{display:grid;grid-template-columns:minmax(0,1.1fr) minmax(0,1fr);gap:clamp(24px,4vw,56px);align-items:start;margin-top:28px}
+@media(max-width:860px){.wrap{grid-template-columns:minmax(0,1fr)}}
+.stage{position:relative}
+.peb{position:relative;width:min(100%,500px);aspect-ratio:1/1.02;margin:auto;border-radius:47% 53% 50% 50%/55% 52% 48% 45%;background:radial-gradient(circle at 34% 26%,#66767a,#2c3739 42%,#141b1d 78%);box-shadow:inset -20px -28px 50px rgba(0,0,0,.6),inset 14px 16px 30px rgba(255,255,255,.09),0 46px 50px -30px rgba(0,0,0,.55);touch-action:none;user-select:none;-webkit-user-select:none;overflow:hidden}
+.peb canvas{position:absolute;inset:0;width:100%;height:100%;border-radius:inherit}
+.shadow{width:min(64%,330px);height:26px;margin:-10px auto 0;border-radius:50%;background:radial-gradient(rgba(0,0,0,.35),transparent 70%)}
+.oled{position:absolute;top:15%;left:50%;transform:translateX(-50%);width:52%;background:#020605;border-radius:8px;padding:8px 10px;font:13px/1.35 Silkscreen,monospace;color:#7dffb4;text-shadow:0 0 6px rgba(125,255,180,.6);box-shadow:inset 0 0 0 2px #0c1513,0 1px 0 rgba(255,255,255,.08)}
+.oled .r{display:flex;justify-content:space-between;gap:6px;white-space:nowrap}
+.vb{display:inline-flex;gap:2px;align-items:flex-end}.vb i{width:5px;height:9px;border:1px solid #7dffb4;opacity:.9}.vb i.on{background:#7dffb4}
+.mut{display:inline-block;width:46px;height:7px;border:1px solid #7dffb4;position:relative}.mut b{position:absolute;inset:0 auto 0 0;background:#7dffb4}
+.btns{position:absolute;left:0;right:0;bottom:13%;display:flex;justify-content:center;gap:clamp(14px,4vw,30px)}
+.bt{display:flex;flex-direction:column;align-items:center;gap:6px;color:#b9c7c4;font-size:13px}
+.bt button{width:58px;height:58px;border-radius:50%;border:0;background:radial-gradient(circle at 40% 35%,#4c585a,#1b2324);box-shadow:0 4px 0 #0a0f10,inset 0 1px 1px rgba(255,255,255,.2);color:#dfe9e6;font:600 18px Outfit,sans-serif;cursor:pointer;transition:transform .08s}
+.bt button:active,.bt button.dn{transform:translateY(3px);box-shadow:0 1px 0 #0a0f10}
+.bt button:focus-visible,button:focus-visible,input:focus-visible{outline:3px solid var(--acc);outline-offset:3px}
+.wake{position:absolute;inset:0;display:grid;place-items:center;background:transparent;border:0;color:#e6efec;font:600 18px Outfit,sans-serif;cursor:pointer;border-radius:inherit}
+[hidden]{display:none!important}
+.wake span{background:rgba(5,12,12,.75);padding:12px 20px;border-radius:30px;border:1px solid rgba(125,255,180,.5)}
+.hint{text-align:center;color:var(--mute);font-size:14px;margin:14px auto 0;max-width:46ch}
+.card{background:var(--panel);border:1px solid var(--line);border-radius:14px;padding:16px 18px;margin-bottom:14px}
+.row{display:flex;flex-wrap:wrap;align-items:center;gap:10px}
+.sens h3{margin:0;font-size:17px;flex:1}
+.chip{font-size:13px;padding:2px 10px;border-radius:20px;border:1px solid var(--line);color:var(--mute)}
+.chip.ok{color:var(--acc);border-color:var(--acc)}.chip.no{color:var(--warn);border-color:var(--warn)}
+.meter{display:grid;grid-template-columns:7.5em minmax(0,1fr);gap:8px;align-items:center;font-size:14px;color:var(--mute);margin-top:8px}
+.bar{height:10px;border-radius:5px;background:var(--line);position:relative;overflow:hidden}.bar b{position:absolute;inset:0 auto 0 0;background:var(--acc);border-radius:5px}
+.bar u{position:absolute;top:-2px;bottom:-2px;width:3px;background:var(--ink);opacity:.7}
+.act{display:flex;flex-wrap:wrap;gap:10px;margin-bottom:14px}
+.btn{min-height:44px;padding:0 16px;border-radius:10px;border:1px solid var(--ink);background:var(--ink);color:var(--bg);font:600 15px Outfit,sans-serif;cursor:pointer}
+.btn.ghost{background:transparent;color:var(--ink)}
+input[type=range]{width:100%;accent-color:var(--acc);height:28px}
+.sim{display:grid;grid-template-columns:7.5em minmax(0,1fr) auto;gap:8px;align-items:center;margin-top:8px;font-size:14px;color:var(--mute)}
+.sim .btn{min-height:36px;font-size:14px;padding:0 12px}
+#thumb{width:96px;height:72px;border-radius:6px;background:#020605;image-rendering:pixelated}
+.note{font-size:14px;color:var(--warn);margin:8px 0 0}
+table{width:100%;border-collapse:collapse;font-size:15px}
+th,td{text-align:left;padding:10px 12px 10px 0;border-bottom:1px solid var(--line);vertical-align:top}
+th{font-size:14px;color:var(--mute);font-weight:600}
+.small{font-size:14px;color:var(--mute)}
+kbd{font:13px Silkscreen,monospace;border:1px solid var(--line);border-radius:4px;padding:0 5px}
+@media(max-width:600px){table{font-size:14px}.stack thead{display:none}.stack tr{display:grid;padding-block:10px;border-bottom:1px solid var(--line)}.stack td{display:flow-root;border:0;padding:3px 0;padding-inline-start:7em;text-align:start}.stack td::before{content:attr(data-l);float:inline-start;width:6.5em;margin-inline-start:-7em;color:var(--mute)}.bt button{width:50px;height:50px}.oled{font-size:12px;width:62%}}
+@media(prefers-reduced-motion:reduce){.bt button{transition:none}}
+</style></head><body>
+<section class="band"><div class="in">
+<h1>Galet</h1>
+
+<div class="wrap">
+<div class="stage">
+<div class="peb" id="peb">
+<canvas id="viz"></canvas>
+<div class="oled" aria-live="polite"><div class="r"><span id="oSt">BRUME</span><span id="oBpm">84 BPM</span></div><div class="r"><span class="vb" id="oVol"></span><span id="oHold">EVOL</span><span class="mut"><b id="oMut"></b></span></div></div>
+<div class="btns">
+<div class="bt"><button id="bA" aria-label="A, style">A</button>style</div>
+<div class="bt"><button id="bB" aria-label="B, tempo">B</button>tempo</div>
+<div class="bt"><button id="bC" aria-label="C, volume, appui long pour garder">C</button>volume</div>
+</div>
+<button class="wake" id="wake"><span>Toucher pour réveiller</span></button>
+</div>
+<div class="shadow"></div>
+
+</div>
+<div>
+<div class="act"><button class="btn" id="enAV">Activer micro + caméra</button><button class="btn ghost" id="enMo">Activer mouvement (téléphone)</button></div>
+<p class="note" id="frameNote" hidden></p>
+<div class="card sens"><div class="row"><h3>Micro : son ambiant et claquements</h3><span class="chip" id="cMic">simulé</span></div>
+<div class="meter">Niveau (lent)<div class="bar"><b id="mAmb"></b></div></div>
+<div class="sim"><span>Bruit simulé</span><input type="range" id="sAmb" min="0" max="100" value="25" aria-label="Bruit ambiant simulé"><button class="btn ghost" id="clap">Clap</button></div></div>
+<div class="card sens"><div class="row"><h3>Caméra : lumière et gestes</h3><span class="chip" id="cCam">simulé</span><canvas id="thumb" width="64" height="48" aria-label="Carte du mouvement vu par la caméra"></canvas></div>
+<div class="meter">Lumière (lente)<div class="bar"><b id="mLight"></b></div></div>
+<div class="meter">Geste (rapide)<div class="bar"><b id="mMot"></b></div></div>
+<div class="meter">Main x / y<div class="bar"><b id="mHy" style="opacity:.35"></b><u id="mHx"></u></div></div>
+<div class="sim"><span>Lumière simulée</span><input type="range" id="sLight" min="0" max="100" value="50" aria-label="Lumière simulée"><span></span></div></div>
+<div class="card sens"><div class="row"><h3>Mouvement : secousse et inclinaison</h3><span class="chip" id="cMo">simulé</span></div>
+<div class="sim"><span>Secousse</span><span></span><button class="btn ghost" id="shake">Secouer</button></div></div>
+</div></div></div></section>
+<script>
+{
+const $=id=>document.getElementById(id);
+const cl=(v,a=0,b=1)=>Math.max(a,Math.min(b,v));
+const rnd=Math.random;
+const S={style:0,bpm:84,vol:2,hold:false,on:false};
+const STY=['BRUME','DUB','PULSE'],TEMPI=[60,84,108,132],VOLS=[0,.3,.55,.85];
+const MODES=[[0,3,5,7,10],[0,2,3,5,7,9,10],[0,2,4,6,7,9,11]];
+// sensor targets (T) and smoothed values (F)
+const T={amb:.25,light:.5,mot:0,hx:.5,hy:.5},F={amb:.25,light:.5,mot:0,hx:.5,hy:.5};
+let impulse=0,ptrMot=0,ptrT=-9,ptrX=.5,ptrY=.5,camMot=0,camX=.5,camY=.5,tiltMot=0,tilt=null;
+let micA=null,micBuf=null,micBase=.01,lastClap=0,video=null,camOn=false,micOn=false;
+// ---------- audio ----------
+let ctx,master,dry,tone,revIn,revRet,dlyIn,dly,dlyFb,nbuf;
+function initAudio(){
+ ctx=new (window.AudioContext||window.webkitAudioContext)();
+ master=ctx.createGain();master.gain.value=VOLS[S.vol];
+ const comp=ctx.createDynamicsCompressor();comp.threshold.value=-14;comp.ratio.value=4;
+ master.connect(comp);comp.connect(ctx.destination);
+ tone=ctx.createBiquadFilter();tone.type='lowpass';tone.frequency.value=3000;tone.connect(master);
+ dry=ctx.createGain();dry.connect(tone);
+ const rev=ctx.createConvolver(),len=ctx.sampleRate*3.2,ir=ctx.createBuffer(2,len,ctx.sampleRate);
+ for(let c=0;c<2;c++){const d=ir.getChannelData(c);for(let i=0;i<len;i++)d[i]=(rnd()*2-1)*Math.pow(1-i/len,2.6)}
+ rev.buffer=ir;revIn=ctx.createGain();revRet=ctx.createGain();revRet.gain.value=.5;revIn.connect(rev);rev.connect(revRet);revRet.connect(tone);
+ dlyIn=ctx.createGain();dly=ctx.createDelay(2);dly.delayTime.value=.5;const df=ctx.createBiquadFilter();df.type='bandpass';df.frequency.value=1100;df.Q.value=.8;
+ dlyFb=ctx.createGain();dlyFb.gain.value=.4;dlyIn.connect(dly);dly.connect(df);df.connect(dlyFb);dlyFb.connect(dly);df.connect(tone);df.connect(revIn);
+ nbuf=ctx.createBuffer(1,ctx.sampleRate,ctx.sampleRate);const nd=nbuf.getChannelData(0);for(let i=0;i<nd.length;i++)nd[i]=rnd()*2-1;
+ setInterval(()=>S.on&&sched(),25);
+}
+const mtof=m=>440*Math.pow(2,(m-69)/12);
+function route(n,pan,rv,dl){const p=ctx.createStereoPanner();p.pan.value=cl(pan,-1,1);n.connect(p);p.connect(dry);
+ if(rv){const g=ctx.createGain();g.gain.value=rv;p.connect(g);g.connect(revIn)}
+ if(dl){const g=ctx.createGain();g.gain.value=dl;p.connect(g);g.connect(dlyIn)}}
+function env(g,t,a,pk,d){g.gain.setValueAtTime(0,t);g.gain.linearRampToValueAtTime(pk,t+a);g.gain.exponentialRampToValueAtTime(.0001,t+a+d)}
+function pluck(t,m,v,pan,rv,dl,br){const f=mtof(m),c=ctx.createOscillator(),mo=ctx.createOscillator(),mg=ctx.createGain(),g=ctx.createGain();
+ c.frequency.value=f;mo.frequency.value=f*2;mg.gain.setValueAtTime(f*(.6+br*3),t);mg.gain.exponentialRampToValueAtTime(f*.03,t+.45);
+ mo.connect(mg);mg.connect(c.frequency);c.connect(g);env(g,t,.004,v,1.3);route(g,pan,rv,dl);c.start(t);mo.start(t);c.stop(t+1.5);mo.stop(t+1.5);ring(m,pan,0,t)}
+function pad(t,ms,dur,v,br){ms.forEach((m,i)=>{for(const det of[-7,7]){const o=ctx.createOscillator(),f=ctx.createBiquadFilter(),g=ctx.createGain();
+ o.type='sawtooth';o.frequency.value=mtof(m);o.detune.value=det;f.type='lowpass';f.frequency.value=250+br*1500;
+ g.gain.setValueAtTime(0,t);g.gain.linearRampToValueAtTime(v,t+dur*.4);g.gain.linearRampToValueAtTime(0,t+dur);
+ o.connect(f);f.connect(g);route(g,(i-1)*.45,.8,0);o.start(t);o.stop(t+dur+.05)}});ring(ms[0],0,3,t)}
+function bass(t,m,v,d){const o=ctx.createOscillator(),s=ctx.createOscillator(),g=ctx.createGain();o.type='triangle';o.frequency.value=mtof(m);s.frequency.value=mtof(m-12);
+ env(g,t,.01,v,d);o.connect(g);s.connect(g);route(g,0,0,0);for(const x of[o,s]){x.start(t);x.stop(t+d+.1)}ring(m+24,0,2,t)}
+function kick(t,v){const o=ctx.createOscillator(),g=ctx.createGain();o.frequency.setValueAtTime(130,t);o.frequency.exponentialRampToValueAtTime(42,t+.12);env(g,t,.002,v,.32);o.connect(g);route(g,0,0,0);o.start(t);o.stop(t+.4)}
+function nz(t,type,fq,v,d,pan,rv,dl){const s=ctx.createBufferSource(),f=ctx.createBiquadFilter(),g=ctx.createGain();s.buffer=nbuf;f.type=type;f.frequency.value=fq;f.Q.value=type=='bandpass'?3:.7;
+ env(g,t,.001,v,d);s.connect(f);f.connect(g);route(g,pan,rv,dl);s.start(t,rnd()*.5);s.stop(t+d+.05)}
+// ---------- generative state ----------
+let root=50,mode=1,chord=0,reg=(rnd()*65535)|0,fill=false;
+const LENS=[5,7,11,13],OCT=[12,24,12,0];
+let loops=LENS.map(l=>Array.from({length:l},()=>({d:(rnd()*8)|0,r:rnd()})));
+const note=d=>{const sc=MODES[mode],n=sc.length;return root+12*Math.floor(d/n)+sc[((d%n)+n)%n]};
+const eu=(i,k,n=16)=>(i*k)%n<k;
+function tm(mut){let b=(reg>>15)&1;if(rnd()<mut)b^=1;reg=((reg<<1)|b)&65535;return reg&255}
+function P(){return{dens:cl(.2+.55*F.mot+.3*F.amb),br:cl(.15+.55*F.light+.3*(1-F.hy)),mut:S.hold?0:cl(.02+.35*F.mot+.5*impulse),space:cl(.85-.5*F.amb),pan:(F.hx-.5)*1.6}}
+function mutate(n){if(S.hold)return;for(let k=0;k<n;k++){const L=loops[(rnd()*4)|0];L[(rnd()*L.length)|0]={d:(rnd()*9)|0,r:rnd()}}reg^=(rnd()*65535)&0x0f0f}
+let next=0,step=0;
+function sched(){while(next<ctx.currentTime+.12){play(step,next);next+=60/S.bpm/4;step++}}
+function play(st,t){
+ const s=st%16,bar=Math.floor(st/16),p=P(),sd=60/S.bpm/4;
+ if(s==0){
+  mode=F.light<.33?0:F.light<.66?1:2;
+  if(bar%2==0&&!S.hold)chord=[0,3,4,5,2][(rnd()*5)|0];
+  if(bar%8==0&&bar&&!S.hold&&rnd()<.35+p.mut){root+=[-5,5,7,-7,2,-2][(rnd()*6)|0];if(root<45)root+=12;if(root>57)root-=12}
+  if(rnd()<p.mut)mutate(1);
+ }
+ if(fill){fill=false;for(let i=0;i<5;i++)pluck(t+i*sd/2,note(chord+i*2)+24,.09,p.pan,.5,.4,p.br)}
+ const ch=[0,2,4].map(d=>note(chord+d));
+ if(S.style==0){ // BRUME : boucles premières
+  if(s%2==0){const e=st/2;loops.forEach((L,i)=>{const c=L[e%L.length];if(c.r<p.dens*.85)pluck(t,note(c.d+chord)+OCT[i],.11-.015*i,p.pan*(i%2?.8:-.8),.45+p.space*.45,i==1?.25:0,p.br*.7)})}
+  if(s==0&&bar%2==0)pad(t,ch.map(m=>m-12),sd*32,.022,p.br);
+ }else if(S.style==1){ // DUB
+  if(s==0||(s==10&&p.dens>.45))kick(t,.7);
+  if(s==4||s==12)nz(t,'bandpass',1800,.25,.06,.2,.2,.55+p.space*.3);
+  if(eu(s,2+Math.round(p.dens*6)))nz(t,'highpass',7000,.05+.03*(s%4==2),.04,-.3,0,0);
+  if(eu((s+14)%16,5)){const v=tm(p.mut*.6);bass(t,root-12+MODES[mode][v%3],.32,sd*2.5)}
+  if(s%8==4&&rnd()<.5+p.dens*.5)ch.forEach((m,i)=>pluck(t,m+12,.05,(i-1)*.5,.3,.7,p.br*.4));
+  if(s==0&&bar%4==0)pad(t,ch.map(m=>m-12),sd*64,.012,p.br*.5);
+ }else{ // PULSE : Turing machine + euclidien
+  const v=tm(p.mut);if(v/255<p.dens+.1)pluck(t,note(v%10)+12,.08,p.pan+(v%3-1)*.2,.25+p.space*.2,.15,p.br);
+  if(eu(s,4))kick(t,.6);
+  if(eu(s,4+Math.round(p.dens*9)))nz(t,'highpass',8000,.04,.03,.3,0,0);
+  if(s==4||s==12)nz(t,'bandpass',1400,.18,.09,0,.3,.1);
+  if(eu((s+2)%16,3))bass(t,root-12+(s>8?MODES[mode][2]:0),.28,sd*1.5);
+  if(s==0&&bar%4==0)pad(t,ch.map(m=>m-12),sd*64,.012,p.br);
+ }
+}
+// ---------- visuals ----------
+const cv=$('viz'),g2=cv.getContext('2d'),peb=$('peb');let W=0,H=0,DPR=1;const rings=[];
+const COL=['#7dffb4','#6fd3ff','#ffc46b','#c9a7ff'];
+function fit(){DPR=Math.min(2,devicePixelRatio||1);W=peb.clientWidth;H=peb.clientHeight;cv.width=W*DPR;cv.height=H*DPR;g2.setTransform(DPR,0,0,DPR,0,0)}
+const ro=new ResizeObserver(fit);ro.observe(peb);
+function ring(m,pan,v,t){rings.push({x:.5+cl(pan,-1,1)*.28+(rnd()-.5)*.08,y:cl(.75-(m-38)/70,.22,.82),t,v})}
+const thumb=$('thumb'),tg=thumb.getContext('2d',{willReadFrequently:true});
+const work=document.createElement('canvas');work.width=64;work.height=48;const wg=work.getContext('2d',{willReadFrequently:true});let prev=null,lastCam=0;
+function camFrame(){wg.save();wg.scale(-1,1);wg.drawImage(video,-64,0,64,48);wg.restore();
+ const im=wg.getImageData(0,0,64,48),d=im.data,out=tg.createImageData(64,48),o=out.data;let lum=0,cnt=0,sx=0,sy=0;const first=!prev;if(first)prev=new Float32Array(3072);
+ for(let i=0,p=0;i<d.length;i+=4,p++){const y=(d[i]*.3+d[i+1]*.59+d[i+2]*.11);lum+=y;const df=first?0:Math.abs(y-prev[p]);
+  if(df>28){cnt++;sx+=p%64;sy+=(p/64)|0;o[i]=125;o[i+1]=255;o[i+2]=180;o[i+3]=255}else{o[i]=o[i+1]=o[i+2]=y*.25;o[i+3]=255}
+  prev[p]=y}
+ tg.putImageData(out,0,0);T.light=cl((lum/3072-25)/170);camMot=cl(cnt/3072*7);
+ if(cnt>40){camX=sx/cnt/64;camY=sy/cnt/48}}
+function micFrame(now){micA.getFloatTimeDomainData(micBuf);let s=0;for(const x of micBuf)s+=x*x;const rms=Math.sqrt(s/micBuf.length);
+ T.amb=cl((20*Math.log10(rms+1e-6)+62)/45);
+ if(rms>micBase*4&&rms>.04&&now-lastClap>280){lastClap=now;hit()}
+ micBase+=(rms-micBase)*.02}
+function hit(){impulse=1;fill=true;mutate(3);peb.animate?.([{filter:'brightness(1.5)'},{filter:'none'}],{duration:260})}
+let lt=performance.now();
+function frame(now){const dt=Math.min(.1,(now-lt)/1000);lt=now;
+ if(micOn&&micA)micFrame(now);
+ if(camOn&&video&&video.readyState>=2&&now-lastCam>66){lastCam=now;camFrame()}
+ if(!micOn)T.amb=$('sAmb').value/100;if(!camOn)T.light=$('sLight').value/100;
+ ptrMot*=Math.exp(-dt/.35);camMot*=camOn?1:0;tiltMot*=Math.exp(-dt/.4);
+ T.mot=Math.max(ptrMot,camMot,tiltMot);
+ if(now-ptrT<1500){T.hx=ptrX;T.hy=ptrY}else if(camOn&&camMot>.03){T.hx=camX;T.hy=camY}else if(tilt){T.hx=tilt.x;T.hy=tilt.y}else{T.hx+=(.5-T.hx)*dt*.3;T.hy+=(.5-T.hy)*dt*.3}
+ const kf=1-Math.exp(-dt/.2),ks=1-Math.exp(-dt/6);
+ F.mot+=(T.mot-F.mot)*kf;F.hx+=(T.hx-F.hx)*kf;F.hy+=(T.hy-F.hy)*kf;F.amb+=(T.amb-F.amb)*ks;F.light+=(T.light-F.light)*ks;
+ impulse*=Math.exp(-dt/1.2);
+ const p=P();
+ if(ctx){const n=ctx.currentTime;tone.frequency.setTargetAtTime(400+p.br*p.br*9000,n,.1);revRet.gain.setTargetAtTime(.25+.6*p.space,n,.5);
+  dlyFb.gain.setTargetAtTime(S.style==1?.45+.3*p.space:.25,n,.3);dly.delayTime.setTargetAtTime(60/S.bpm*.75,n,.2)}
+ // ui meters
+ $('mAmb').style.width=F.amb*100+'%';$('mLight').style.width=F.light*100+'%';$('mMot').style.width=F.mot*100+'%';
+ $('mHy').style.width=(1-F.hy)*100+'%';$('mHx').style.left=F.hx*100+'%';$('oMut').style.width=p.mut*100+'%';
+ // draw
+ g2.globalCompositeOperation='destination-out';g2.fillStyle='rgba(0,0,0,.2)';g2.fillRect(0,0,W,H);g2.globalCompositeOperation='source-over';
+ if(camOn){g2.globalAlpha=.12;g2.imageSmoothingEnabled=false;g2.drawImage(thumb,0,0,W,H);g2.globalAlpha=1}
+ const ct=ctx?ctx.currentTime:0;
+ for(let i=rings.length-1;i>=0;i--){const r=rings[i],a=ct-r.t;if(a<0)continue;if(a>2.2){rings.splice(i,1);continue}
+  g2.strokeStyle=COL[r.v];g2.globalAlpha=(1-a/2.2)*.85;g2.lineWidth=1.5;g2.beginPath();g2.arc(r.x*W,r.y*H,6+a*(r.v==3?120:60),0,7);g2.stroke()}
+ g2.globalAlpha=1;const hx=F.hx*W,hy=F.hy*H,rad=5+F.mot*26;const gr=g2.createRadialGradient(hx,hy,0,hx,hy,rad*2.5);
+ gr.addColorStop(0,'rgba(125,255,180,.55)');gr.addColorStop(1,'rgba(125,255,180,0)');g2.fillStyle=gr;g2.beginPath();g2.arc(hx,hy,rad*2.5,0,7);g2.fill();
+ requestAnimationFrame(frame)}
+requestAnimationFrame(frame);
+// ---------- buttons / OLED ----------
+function oled(){$('oSt').textContent=STY[S.style];$('oBpm').textContent=S.bpm+' BPM';
+ $('oVol').innerHTML=[1,2,3].map(i=>`<i class="${S.vol>=i?'on':''}"></i>`).join('');$('oHold').textContent=S.hold?'GARDE':'EVOL'}
+oled();
+function wake(){if(S.on)return;if(!ctx)initAudio();ctx.resume();S.on=true;next=ctx.currentTime+.1;$('wake').hidden=true}
+$('wake').onclick=wake;
+function A(){wake();S.style=(S.style+1)%3;oled()}
+let taps=[];
+function B(){wake();const n=performance.now();if(taps.length&&n-taps[taps.length-1]>1600)taps=[];taps.push(n);
+ if(taps.length>=2){const iv=taps.slice(-4);const avg=(iv[iv.length-1]-iv[0])/(iv.length-1);S.bpm=Math.round(cl(60000/avg,40,180))}
+ else{const i=TEMPI.findIndex(x=>x>S.bpm);S.bpm=TEMPI[i<0?0:i]}oled()}
+function C(){wake();S.vol=(S.vol+1)%4;master.gain.setTargetAtTime(VOLS[S.vol],ctx.currentTime,.05);oled()}
+function hold(){wake();S.hold=!S.hold;oled()}
+$('bA').onclick=A;$('bB').onclick=B;
+let cDown=0,cTimer=null;const bC=$('bC');
+bC.addEventListener('pointerdown',e=>{cDown=performance.now();cTimer=setTimeout(()=>{cTimer=null;hold()},600)});
+bC.addEventListener('pointerup',()=>{if(cTimer){clearTimeout(cTimer);cTimer=null;C()}});
+bC.addEventListener('pointerleave',()=>{if(cTimer){clearTimeout(cTimer);cTimer=null}});
+bC.addEventListener('keydown',e=>{if(e.key=='Enter'||e.key==' '){e.preventDefault();C()}});
+addEventListener('keydown',e=>{if(e.target.tagName=='INPUT'||e.repeat)return;const k=e.key.toLowerCase();
+ if(k=='1'||k=='a')A();else if(k=='2'||k=='b')B();else if(k=='3'||k=='c')C();else if(k=='g')hold()});
+// pointer = main simulée
+let lp=null;
+peb.addEventListener('pointermove',e=>{const r=peb.getBoundingClientRect(),x=(e.clientX-r.left)/r.width,y=(e.clientY-r.top)/r.height,n=performance.now();
+ if(lp){const dt=Math.max(8,n-lp.t)/1000,sp=Math.hypot(x-lp.x,y-lp.y)/dt;ptrMot=Math.max(ptrMot,cl(sp/2.5))}
+ lp={x,y,t:n};ptrX=cl(x);ptrY=cl(y);ptrT=n});
+$('clap').onclick=()=>{wake();hit()};$('shake').onclick=()=>{wake();hit()};
+// ---------- capteurs réels ----------
+function blocked(what){const n=$('frameNote');n.hidden=false;
+ n.textContent=`${what} refusé ici. Autorise l'accès dans les réglages du navigateur. Les simulations restent actives.`}
+$('enAV').onclick=async()=>{wake();
+ try{const st=await navigator.mediaDevices.getUserMedia({audio:{echoCancellation:true,noiseSuppression:false,autoGainControl:false},video:{width:160,height:120,facingMode:'user'}});
+  const src=ctx.createMediaStreamSource(st);micA=ctx.createAnalyser();micA.fftSize=1024;micBuf=new Float32Array(1024);src.connect(micA);micOn=true;
+  video=document.createElement('video');video.muted=true;video.playsInline=true;video.srcObject=st;await video.play();camOn=true;
+  $('cMic').textContent='actif';$('cMic').className='chip ok';$('cCam').textContent='actif';$('cCam').className='chip ok';$('sAmb').disabled=$('sLight').disabled=true}
+ catch(err){$('cMic').textContent='bloqué';$('cMic').className='chip no';$('cCam').textContent='bloqué';$('cCam').className='chip no';blocked('Micro et caméra')}};
+$('enMo').onclick=async()=>{wake();
+ try{if(typeof DeviceMotionEvent!='undefined'&&DeviceMotionEvent.requestPermission){const r=await DeviceMotionEvent.requestPermission();if(r!='granted')throw 0}
+  if(typeof DeviceOrientationEvent!='undefined'&&DeviceOrientationEvent.requestPermission){await DeviceOrientationEvent.requestPermission()}
+  let la=0,lastShake=0,got=false;
+  addEventListener('devicemotion',e=>{const a=e.accelerationIncludingGravity;if(!a||a.x==null)return;got=true;const m=Math.hypot(a.x,a.y,a.z),n=performance.now(),d=Math.abs(m-la);la=m;
+   tiltMot=Math.max(tiltMot,cl(d/12));if(d>14&&n-lastShake>400){lastShake=n;hit()}});
+  addEventListener('deviceorientation',e=>{if(e.gamma==null)return;got=true;tilt={x:cl(.5+e.gamma/90),y:cl(e.beta/90)}});
+  setTimeout(()=>{if(got){$('cMo').textContent='actif';$('cMo').className='chip ok'}else{$('cMo').textContent='aucun capteur';$('cMo').className='chip no'}},1200)}
+ catch(err){$('cMo').textContent='bloqué';$('cMo').className='chip no';blocked('Mouvement')}};
+}
+</script>
+</body></html>
