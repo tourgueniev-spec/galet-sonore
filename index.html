@@ -81,7 +81,7 @@ kbd{font:13px Silkscreen,monospace;border:1px solid var(--line);border-radius:4p
 <button class="wake" id="wake"><span>Toucher pour réveiller</span></button>
 </div>
 <div class="shadow"></div>
-<p class="ver" id="ver">Version du 7 déc. 2026, 00 h 54</p>
+<p class="ver" id="ver">Version du 7 déc. 2026, 01 h 01</p>
 
 </div>
 <div>
@@ -705,7 +705,9 @@ requestAnimationFrame(frame);
 // B : taps = tap tempo (retenu par style) ; C court = volume + ; C tenu = volume - en continu
 
 oled();
-function wake(){if(S.on)return;if(!ctx)initAudio();ctx.resume();S.on=true;next=ctx.currentTime+.1;$('wake').hidden=true}
+function wake(){if(S.on)return;if(!ctx)initAudio();ctx.resume();S.on=true;next=ctx.currentTime+.1;$('wake').hidden=true;
+ // à l'allumage : style et pièce au hasard
+ silenceAcid();S.hold=false;S.style=(rnd()*STY.length)|0;S.bpm=STY[S.style].bpmU||STY[S.style].bpm;variation();STY[S.style].pc=1+((rnd()*99)|0);oled();banner(STY[S.style].n)}
 function sleep(){S.on=false;S.hold=false;if(ctx)ctx.suspend();$('wake').hidden=false;oled()}
 $('wake').onclick=wake;
 function silenceAcid(){if(acid){acid.g.gain.cancelScheduledValues(ctx.currentTime);acid.g.gain.setTargetAtTime(0,ctx.currentTime,.01)}}
