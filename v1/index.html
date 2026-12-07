@@ -89,8 +89,9 @@ kbd{font:13px Silkscreen,monospace;border:1px solid var(--line);border-radius:4p
 <div class="shadow"></div>
 <div class="rondw"><span class="sr" id="oTxt" aria-live="polite"></span>
 <div hidden><span id="rMode"></span><input type="checkbox" id="snap"></div></div>
+<p class="ver"><label><input type="checkbox" id="gliss"> Thérémine : glissando libre (sinon calé sur la gamme)</label></p>
 <p class="ver"><label>Au démarrage <select id="demarrage"><option value="hasard">Hasard</option><option value="reprendre">Reprendre le dernier style</option></select></label></p>
-<p class="ver" id="ver">Version du 7 déc. 2026, 17 h 26</p>
+<p class="ver" id="ver">Version du 7 déc. 2026, 17 h 30</p>
 
 </div>
 <div>
@@ -629,11 +630,13 @@ function drawOled(now){const ct=ctx?ctx.currentTime:0,st=STY[S.style],fam=FAM[st
  const ev=oEv.filter(e=>ct-e.t<4&&e.t<=ct+.02);
  if(now<banUntil){bx.font='16px Silkscreen,monospace';bx.textAlign='center';bx.textBaseline='middle';bx.fillText(banTxt,64,32);bx.textAlign='left'}
  else{
-  bx.font='8px Silkscreen,monospace';bx.textBaseline='top';bx.fillText(st.n,1,0);bx.textAlign='right';bx.fillText(S.bpm+'',127,0);bx.textAlign='left';
+  bx.font='8px Silkscreen,monospace';bx.textBaseline='top';bx.fillText(INS.on?'THEREMINE':st.n,1,0);bx.textAlign='right';bx.fillText(S.bpm+'',127,0);bx.textAlign='left';
   bx.fillText('P'+(st.pc||1)+(S.hold?' H':''),1,56);for(let i=0;i<5;i++){if(S.vol>=(i+1)/5-.01)bx.fillRect(100+i*5,58,3,5);else bx.strokeRect(100.5+i*5,58.5,2,4)}
   const mu=P().mut;bx.strokeRect(40.5,58.5,40,4);bx.fillRect(41,59,38*mu,3);
   bx.save();bx.beginPath();bx.rect(0,10,OW,45);bx.clip();
-  if(fam=='cons'){let prev=null;ev.forEach(e=>{const a=cl(1-(ct-e.t)/4),x=4+((e.m*7)%120),y=12+((e.m*37+e.v*11)%40);bx.globalAlpha=a;
+  if(INS.on){const m=Math.round(INS.m),nn=['DO','DO#','RE','MIb','MI','FA','FA#','SOL','SOL#','LA','SIb','SI'][(m%12+12)%12];bx.font='16px Silkscreen,monospace';bx.textAlign='center';bx.fillText(nn+(Math.floor(m/12)-1),64,16);bx.font='8px Silkscreen,monospace';
+   bx.strokeRect(8.5,40.5,111,5);bx.fillRect(9,41,110*INS.a,4);for(let i=0;i<=14;i++)bx.fillRect(9+i*110/14,47,1,2);bx.fillRect(122,52-INS.vol*40,4,INS.vol*40);bx.fillText(INS.strip?'BANDE':'INCLIN.',64,30);bx.textAlign='left'}
+  else if(fam=='cons'){let prev=null;ev.forEach(e=>{const a=cl(1-(ct-e.t)/4),x=4+((e.m*7)%120),y=12+((e.m*37+e.v*11)%40);bx.globalAlpha=a;
     bx.beginPath();bx.arc(x,y,.8+a*2.2,0,7);bx.fill();if(prev&&ct-e.t<2){bx.globalAlpha=a*.5;bx.beginPath();bx.moveTo(prev[0],prev[1]);bx.lineTo(x,y);bx.stroke()}prev=[x,y]})}
   else if(fam=='ring'){const cx=64,cy=32,r=19;for(let i=0;i<spb;i++){const an=i/spb*2*Math.PI-Math.PI/2,h=stepHit[i]||-9,a=cl(1-(ct-h)/(spb*60/S.bpm/(st.div||4)));
     bx.globalAlpha=.25+.75*a;bx.beginPath();bx.arc(cx+Math.cos(an)*r,cy+Math.sin(an)*r,1+a*1.8,0,7);bx.fill()}
@@ -814,7 +817,7 @@ function frame(now){const dt=Math.min(.1,(now-lt)/1000);lt=now;
   dly.delayTime.setTargetAtTime(60/S.bpm*.75,n,.2);hissG.gain.setTargetAtTime(S.style==1?.012:st.n=='LOFI'?.008:0,n,.3);
   master.gain.setTargetAtTime(S.vol*S.vol*st.trim*cl((performance.now()-fadeT)/4000)*(CA.mute?.12:1),n,.05);if(S.style!=savedSt){savedSt=S.style;try{localStorage.setItem('galetStyle',S.style)}catch(e){}}}
  $('mAmb').style.width=F.amb*100+'%';$('mLight').style.width=F.light*100+'%';$('mMot').style.width=F.mot*100+'%';
- $('mHy').style.width=(1-F.hy)*100+'%';$('mHx').style.left=F.hx*100+'%';drawOled(now);drawRond(now);if(RM.mode&&!RM.down&&!RM.crown&&now-RM.last>30000)setMode(0);if(ctx)dry.gain.setTargetAtTime(RM.userUntil>ctx.currentTime?.35:1,ctx.currentTime,.15);
+ $('mHy').style.width=(1-F.hy)*100+'%';$('mHx').style.left=F.hx*100+'%';insFrame(now);drawOled(now);drawRond(now);if(RM.mode&&!RM.down&&!RM.crown&&now-RM.last>30000)setMode(0);if(ctx)dry.gain.setTargetAtTime(RM.userUntil>ctx.currentTime?.35:1,ctx.currentTime,.15);
  g2.globalCompositeOperation='destination-out';g2.fillStyle='rgba(0,0,0,.2)';g2.fillRect(0,0,W,H);g2.globalCompositeOperation='source-over';
  
  const ct=ctx?ctx.currentTime:0;
@@ -872,25 +875,32 @@ press($('bA'),{short:A,long:[[1000,()=>{holdTog=true;hold()}],[3000,()=>{if(hold
 let taps=[];
 function B(){const n=performance.now();if(taps.length&&n-taps[taps.length-1]>1600)taps=[];taps.push(n);
  if(taps.length>=2){const iv=taps.slice(-4),avg=(iv[iv.length-1]-iv[0])/(iv.length-1);S.bpm=Math.round(cl(60000/avg,40,180));STY[S.style].bpmU=S.bpm}oled();banner(S.bpm+' BPM')}
-press($('bB'),{short:B});
+// mode instrument (thérémine) : B tenu 1 s pour entrer ou sortir
+const INS={on:false,a:.5,vol:0,m:60,strip:false,stripA:.5,stripT:-9};
+function insToggle(){INS.on=!INS.on;if(INS.on){thStart({a:.5,r:0});banner('THEREMINE')}else{thStop();banner(STY[S.style].n)}}
+function insFrame(now){if(!INS.on||!RM.th)return;RM.snap=!$('gliss').checked;INS.strip=now-INS.stripT<400;INS.a=INS.strip?INS.stripA:cl(T.hx);
+ INS.vol=cl(.06+(F.light-T.light)*3.5);const n=ctx.currentTime,m=thPitch(INS.a),f=mtof(m);RM.th.o.frequency.setTargetAtTime(f,n,RM.snap?.02:.06);RM.th.o2.frequency.setTargetAtTime(f*2,n,.03);
+ RM.th.v.gain.setTargetAtTime(INS.vol*.16,n,.05);RM.userUntil=n+.5;if(Math.round(m)!=Math.round(INS.m))ring(m,0,1,n);INS.m=m}
+press($('bB'),{short:B,long:[[1000,insToggle]]});
 let vRep=null;
 function C(){S.vol=Math.round(cl(S.vol+.2)*10)/10;oled();banner('VOL '+Math.round(S.vol*10))}
 press($('bC'),{short:C,long:[[450,()=>{vRep=setInterval(()=>{S.vol=Math.round(cl(S.vol-.1)*10)/10;oled();banner('VOL '+Math.round(S.vol*10));if(!$('bC').classList.contains('dn'))clearInterval(vRep)},180)}]]});
 addEventListener('pointerup',()=>vRep&&clearInterval(vRep));
 addEventListener('keydown',e=>{if(e.target.tagName=='INPUT'||e.repeat)return;const k=e.key.toLowerCase();wake();
- if(k=='1'||k=='a')A();else if(k=='2'||k=='b')B();else if(k=='3'||k=='c')C();else if(k=='h')hold();else if(k=='-'){S.vol=Math.round(cl(S.vol-.1)*10)/10;oled()}});
+ if(k=='1'||k=='a')A();else if(k=='2'||k=='b')B();else if(k=='3'||k=='c')C();else if(k=='h')hold();else if(k=='i')insToggle();else if(k=='-'){S.vol=Math.round(cl(S.vol-.1)*10)/10;oled()}});
 const rim=e=>{const r=peb.getBoundingClientRect(),nx=((e.clientX-r.left)/r.width-.5)*2,ny=((e.clientY-r.top)/r.height-.5)*2;return{d:Math.hypot(nx,ny),a:((Math.atan2(nx,-ny)/(2*Math.PI))+1)%1}};
 peb.addEventListener('pointerdown',e=>{if(e.target.closest('button')||e.target.id=='rond'||!S.on)return;const g=rim(e);
- if(g.d>.72){CA.down={t:performance.now(),a:g.a,moved:false};CA.a=g.a;CA.t=performance.now();return}
+ if(g.d>.72){CA.down={t:performance.now(),a:g.a,moved:false};CA.a=g.a;CA.t=performance.now();if(INS.on){INS.stripA=g.a;INS.stripT=performance.now()}return}
  CA.muteT=setTimeout(()=>{CA.mute=true;banner('SOURDINE')},700)});
 addEventListener('pointerup',()=>{clearTimeout(CA.muteT);if(CA.mute){CA.mute=false;banner('SON')}const d=CA.down;CA.down=null;CA.a=null;
- if(d&&!d.moved&&performance.now()-d.t<250&&!S.hold){const t=qStep(),k=(d.a*8)|0;asUser(()=>leadNote(t,k,.45));taps2.push({deg:k,t});clearTimeout(tapTimer);tapTimer=setTimeout(capture,1500)}});
+ if(d&&INS.on){INS.stripA=d.a;INS.stripT=performance.now()}else if(d&&!d.moved&&performance.now()-d.t<250&&!S.hold){const t=qStep(),k=(d.a*8)|0;asUser(()=>leadNote(t,k,.45));taps2.push({deg:k,t});clearTimeout(tapTimer);tapTimer=setTimeout(capture,1500)}});
 peb.addEventListener('pointerdown',e=>{return;const r=peb.getBoundingClientRect(),y=(e.clientY-r.top)/r.height,deg=Math.round((1-y)*10)-2,n=ctx.currentTime;
  taps2.push({deg,t:n});leadNote(n+.01,deg,.7);clearTimeout(tapTimer);tapTimer=setTimeout(capture,1500)});
 {const sel=$('demarrage');try{sel.value=localStorage.getItem('galetDemarrage')||'hasard'}catch(e){}sel.onchange=()=>{try{localStorage.setItem('galetDemarrage',sel.value)}catch(e){}}}
 let lp=null;{let px=50,py=50;const sm=()=>{const x=+$('sTx').value,y=+$('sTy').value;simMot=Math.max(simMot,cl((Math.abs(x-px)+Math.abs(y-py))/15));px=x;py=y};$('sTx').oninput=sm;$('sTy').oninput=sm;$('wiggle').onclick=()=>{wake();simMot=.8}}
 
 peb.addEventListener('pointermove',e=>{if(e.target.id=='rond'&&RM.mode)return;if(e.buttons)clearTimeout(CA.muteT);
+ if(INS.on&&CA.a!=null&&(e.buttons||e.pointerType=='touch')){const g=rim(e);if(g.d>.62){INS.stripA=g.a;INS.stripT=performance.now();CA.down&&(CA.down.moved=true)}return}
  if(CA.a!=null&&(e.buttons||e.pointerType=='touch')&&!S.hold){const g=rim(e),n=performance.now();if(g.d>.62){let da=g.a-CA.a;if(da>.5)da-=1;if(da<-.5)da+=1;const dt=Math.max(.008,(n-CA.t)/1000),w=Math.abs(da)/dt;
   if(Math.abs(da)>.004){CA.down&&(CA.down.moved=true);CA.f=cl(CA.f+da*1.5,-1,1);if(w>.6)CA.fast=Math.max(CA.fast,cl(w/2));else CA.slow=Math.max(CA.slow,cl(.4+w));
    const z=(g.a*8)|0;if(z!=CA.zone){CA.zone=z;navigator.vibrate?.(8)}}CA.a=g.a;CA.t=n;return}}const r=peb.getBoundingClientRect(),x=(e.clientX-r.left)/r.width,y=(e.clientY-r.top)/r.height,n=performance.now();
