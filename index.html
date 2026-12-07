@@ -89,7 +89,7 @@ kbd{font:13px Silkscreen,monospace;border:1px solid var(--line);border-radius:4p
 <div class="chips"><span class="small" id="rMode" hidden>ÉCOUTE</span><button class="mchip" aria-pressed="true">Écoute</button><button class="mchip" aria-pressed="false">Piano</button><button class="mchip" aria-pressed="false">Thérémine</button><button class="mchip" aria-pressed="false">Basse</button><button class="mchip" aria-pressed="false">Rythmes</button></div>
 <p class="ver"><label><input type="checkbox" id="snap" checked> Thérémine aimanté sur la gamme</label></p></div>
 <p class="ver"><label>Au démarrage <select id="demarrage"><option value="hasard">Hasard</option><option value="reprendre">Reprendre le dernier style</option></select></label></p>
-<p class="ver" id="ver">Version du 7 déc. 2026, 04 h 12</p>
+<p class="ver" id="ver">Version du 7 déc. 2026, 04 h 14</p>
 
 </div>
 <div>
@@ -207,7 +207,9 @@ function byteBar(t,p,dur){const N=16384,buf=ctx.createBuffer(1,N,N/dur),d=buf.ge
  let v=0;for(let i=0;i<N;i++){if(i%hold==0)v=((fn(bt,a,b)&255)-128)/128;d[i]=v;bt++}
  const s=ctx.createBufferSource(),f=ctx.createBiquadFilter(),g=ctx.createGain();s.buffer=buf;f.type='lowpass';f.frequency.value=400+p.br*p.br*7000;g.gain.value=.12;
  s.connect(f);f.connect(g);route(g,F.hx-.5,.08,.12);s.start(t);s.stop(t+dur)}
-function P(){return{dens:cl(.2+.55*F.mot+.3*F.amb),br:cl(.15+.55*F.light+.3*(1-F.hy)),mut:S.hold?0:cl(.02+.35*F.mot+.5*impulse),space:cl(.85-.5*F.amb),pan:(F.hx-.5)*1.6}}
+// caresse sur le bord du galet (zones capacitives simulées)
+const CA={f:0,fast:0,slow:0,a:null,t:0,mute:false,down:null,muteT:null,zone:-1};
+function P(){const cf=S.hold?0:CA.fast,cb=S.hold?0:CA.f;return{dens:cl(.2+.55*F.mot+.3*F.amb+.35*cf),br:cl(.15+.55*F.light+.3*(1-F.hy)+.35*cb),mut:S.hold?0:cl(.02+.35*F.mot+.5*impulse),space:cl(.85-.5*F.amb),pan:(F.hx-.5)*1.6}}
 function mutate(n){if(S.hold)return;for(let k=0;k<n;k++){
  ap[(rnd()*16)|0]=acidStep0();bA[1+((rnd()*15)|0)]=pick([0,2,4,7,3,-3]);const j=(rnd()*13)|0;bB[j]=pick([0,2,4,6,7,9]);bBg[j]=!bBg[j];bal[(rnd()*8)|0]=(rnd()*7)|0;
  brumeMut();const tb=(rnd()*16)|0,tj=(rnd()*6)|0;if(tune[tb][tj]&&tb%8!=7)tune[tb][tj].d=cl(tune[tb][tj].d+pick([-1,1,2]),0,12);cell[(rnd()*12)|0]=pick([0,1,2,3,4,5,7]);if(rnd()<.2)fig=pick(FIG);aMot[(rnd()*5)|0]=pick([0,1,2,3,4,5,6,7]);aSA[(rnd()*12)|0]=pick([1,2,3,4,5,7])}}
@@ -732,7 +734,7 @@ function play(st,t){
   if(bar%16==0&&bar&&!S.hold&&rnd()<.3+p.mut){root+=pick([-5,5,7,-7,2,-2]);if(root<44)root+=12;if(root>53)root-=12}
   if(rnd()<p.mut*1.5)mutate(1)}
  if(fill){fill=false;FILL[S.style](t,p,sd)}
- lastSt=st;lastStT=t;PLAY[S.style](s,bar,t,p,sd,st);playMotif(st,t,spb);drumLayer(s,t,spb)}
+ lastSt=st;lastStT=t;PLAY[S.style](s,bar,t,p,sd,st);if(!S.hold&&CA.slow>.15&&s%2==1&&rnd()<CA.slow*.6)asUser(()=>leadNote(t,pick([0,1,2,4,5,7,9]),.3));playMotif(st,t,spb);drumLayer(s,t,spb)}
 // ---------- visuels ----------
 const cv=$('viz'),g2=cv.getContext('2d'),peb=$('peb');let W=0,H=0,DPR=1;const rings=[];
 const COL=['#7dffb4','#6fd3ff','#ffc46b','#c9a7ff'];
@@ -768,13 +770,13 @@ function frame(now){const dt=Math.min(.1,(now-lt)/1000);lt=now;
  // HOLD : les capteurs ne changent plus rien, les réglages actuels sont figés
  if(!S.hold){const kf=1-Math.exp(-dt/.2),ks=1-Math.exp(-dt/6);
   F.mot+=(T.mot-F.mot)*kf;F.hx+=(T.hx-F.hx)*kf;F.hy+=(T.hy-F.hy)*kf;F.amb+=(T.amb-F.amb)*ks;F.light+=(T.light-F.light)*ks}
- impulse*=Math.exp(-dt/1.2);
+ impulse*=Math.exp(-dt/1.2);CA.fast*=Math.exp(-dt/.5);CA.slow*=Math.exp(-dt/.6);CA.f*=Math.exp(-dt/10);
  const p=P(),st=STY[S.style];
  if(ctx){const n=ctx.currentTime;tone.frequency.setTargetAtTime(st.n=='LOFI'?1400+p.br*2600:600+p.br*p.br*12000,n,.1);revRet.gain.setTargetAtTime(st.rv+.4*p.space*st.rv*2,n,.5);
   let fb=S.style==1?Math.min(.8,.48+.3*p.space):st.fb;if(n<throwUntil)fb=.9;
   dlyFb.gain.setTargetAtTime(fb,n,.08);dlyLp.frequency.setTargetAtTime(S.style==1?900+p.br*2200:3200,n,.2);
   dly.delayTime.setTargetAtTime(60/S.bpm*.75,n,.2);hissG.gain.setTargetAtTime(S.style==1?.012:st.n=='LOFI'?.008:0,n,.3);
-  master.gain.setTargetAtTime(S.vol*S.vol*st.trim*cl((performance.now()-fadeT)/4000),n,.05);if(S.style!=savedSt){savedSt=S.style;try{localStorage.setItem('galetStyle',S.style)}catch(e){}}}
+  master.gain.setTargetAtTime(S.vol*S.vol*st.trim*cl((performance.now()-fadeT)/4000)*(CA.mute?.12:1),n,.05);if(S.style!=savedSt){savedSt=S.style;try{localStorage.setItem('galetStyle',S.style)}catch(e){}}}
  $('mAmb').style.width=F.amb*100+'%';$('mLight').style.width=F.light*100+'%';$('mMot').style.width=F.mot*100+'%';
  $('mHy').style.width=(1-F.hy)*100+'%';$('mHx').style.left=F.hx*100+'%';drawOled(now);drawRond(now);if(RM.mode&&!RM.down&&!RM.crown&&now-RM.last>30000)setMode(0);if(ctx)dry.gain.setTargetAtTime(RM.userUntil>ctx.currentTime?.35:1,ctx.currentTime,.15);
  g2.globalCompositeOperation='destination-out';g2.fillStyle='rgba(0,0,0,.2)';g2.fillRect(0,0,W,H);g2.globalCompositeOperation='source-over';
@@ -840,11 +842,20 @@ press($('bC'),{short:C,long:[[450,()=>{vRep=setInterval(()=>{S.vol=Math.round(cl
 addEventListener('pointerup',()=>vRep&&clearInterval(vRep));
 addEventListener('keydown',e=>{if(e.target.tagName=='INPUT'||e.repeat)return;const k=e.key.toLowerCase();wake();
  if(k=='1'||k=='a')A();else if(k=='2'||k=='b')B();else if(k=='3'||k=='c')C();else if(k=='h')hold();else if(k=='-'){S.vol=Math.round(cl(S.vol-.1)*10)/10;oled()}});
-peb.addEventListener('pointerdown',e=>{if(e.target.closest('button')||e.target.id=='rond')return;if(!S.on)return;const r=peb.getBoundingClientRect(),y=(e.clientY-r.top)/r.height,deg=Math.round((1-y)*10)-2,n=ctx.currentTime;
+const rim=e=>{const r=peb.getBoundingClientRect(),nx=((e.clientX-r.left)/r.width-.5)*2,ny=((e.clientY-r.top)/r.height-.5)*2;return{d:Math.hypot(nx,ny),a:((Math.atan2(nx,-ny)/(2*Math.PI))+1)%1}};
+peb.addEventListener('pointerdown',e=>{if(e.target.closest('button')||e.target.id=='rond'||!S.on)return;const g=rim(e);
+ if(g.d>.72){CA.down={t:performance.now(),a:g.a,moved:false};CA.a=g.a;CA.t=performance.now();return}
+ CA.muteT=setTimeout(()=>{CA.mute=true;banner('SOURDINE')},700)});
+addEventListener('pointerup',()=>{clearTimeout(CA.muteT);if(CA.mute){CA.mute=false;banner('SON')}const d=CA.down;CA.down=null;CA.a=null;
+ if(d&&!d.moved&&performance.now()-d.t<250&&!S.hold){const t=qStep(),k=(d.a*8)|0;if(k%2)hat(t,.06,.03,Math.sin(d.a*6.28)*.6);else asUser(()=>leadNote(t,k,.35))}});
+peb.addEventListener('pointerdown',e=>{if(e.target.closest('button')||e.target.id=='rond')return;if(!S.on)return;if(rim(e).d>.72||CA.mute)return;const r=peb.getBoundingClientRect(),y=(e.clientY-r.top)/r.height,deg=Math.round((1-y)*10)-2,n=ctx.currentTime;
  taps2.push({deg,t:n});leadNote(n+.01,deg,.7);clearTimeout(tapTimer);tapTimer=setTimeout(capture,1500)});
 {const sel=$('demarrage');try{sel.value=localStorage.getItem('galetDemarrage')||'hasard'}catch(e){}sel.onchange=()=>{try{localStorage.setItem('galetDemarrage',sel.value)}catch(e){}}}
 let lp=null;
-peb.addEventListener('pointermove',e=>{if(e.target.id=='rond'&&RM.mode)return;const r=peb.getBoundingClientRect(),x=(e.clientX-r.left)/r.width,y=(e.clientY-r.top)/r.height,n=performance.now();
+peb.addEventListener('pointermove',e=>{if(e.target.id=='rond'&&RM.mode)return;if(e.buttons)clearTimeout(CA.muteT);
+ if(CA.a!=null&&(e.buttons||e.pointerType=='touch')&&!S.hold){const g=rim(e),n=performance.now();if(g.d>.62){let da=g.a-CA.a;if(da>.5)da-=1;if(da<-.5)da+=1;const dt=Math.max(.008,(n-CA.t)/1000),w=Math.abs(da)/dt;
+  if(Math.abs(da)>.004){CA.down&&(CA.down.moved=true);CA.f=cl(CA.f+da*1.5,-1,1);if(w>.6)CA.fast=Math.max(CA.fast,cl(w/2));else CA.slow=Math.max(CA.slow,cl(.4+w));
+   const z=(g.a*8)|0;if(z!=CA.zone){CA.zone=z;navigator.vibrate?.(8)}}CA.a=g.a;CA.t=n;return}}const r=peb.getBoundingClientRect(),x=(e.clientX-r.left)/r.width,y=(e.clientY-r.top)/r.height,n=performance.now();
  if(lp){const dt=Math.max(8,n-lp.t)/1000,sp=Math.hypot(x-lp.x,y-lp.y)/dt;ptrMot=Math.max(ptrMot,cl(sp/2.5))}
  lp={x,y,t:n};ptrX=cl(x);ptrY=cl(y);ptrT=n});
 $('clap').onclick=()=>{wake();hit()};$('shake').onclick=()=>{wake();shake()};
