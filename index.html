@@ -83,7 +83,7 @@ kbd{font:13px Silkscreen,monospace;border:1px solid var(--line);border-radius:4p
 </div>
 <div class="shadow"></div>
 <p class="ver"><label>Au démarrage <select id="demarrage"><option value="hasard">Hasard</option><option value="reprendre">Reprendre le dernier style</option></select></label></p>
-<p class="ver" id="ver">Version du 7 déc. 2026, 01 h 02</p>
+<p class="ver" id="ver">Version du 7 déc. 2026, 01 h 03</p>
 
 </div>
 <div>
@@ -604,8 +604,8 @@ function playMotif(st,t,spb){if(!motif)return;const L=spb*2,rel=st-motif.start;i
 // ---------- écran OLED simulé 128×64, tramage Bayer 4×4, nourri par les événements du moteur ----------
 const OW=128,OH=64,oc=$('oledC'),ox=oc.getContext('2d'),ob=document.createElement('canvas');ob.width=OW;ob.height=OH;
 const bx=ob.getContext('2d',{willReadFrequently:true}),oImg=ox.createImageData(OW,OH),BAY=[0,8,2,10,12,4,14,6,3,11,1,9,15,7,13,5];
-const FAM={BRUME:'cons',IMPRESSION:'cons',RAGA:'cons',AIR:'cons',TINTIN:'cons',PULSE:'ring',GAMELAN:'ring',BALAFON:'ring',GNAWA:'ring',PHASE:'ring',IRLANDE:'ring',
- DUB:'hor',BERLIN:'hor',LOFI:'hor',BAROQUE:'hor',ACID:'wave',BYTE:'wave',ONDES:'radar'};
+const FAM={BRUME:'cons',IMPRESSION:'cons',RAGA:'ink',AIR:'cons',TINTIN:'cons',PULSE:'ring',GAMELAN:'ring',BALAFON:'ring',GNAWA:'ring',PHASE:'harm',IRLANDE:'ink',
+ DUB:'hor',BERLIN:'hor',LOFI:'hor',BAROQUE:'harm',ACID:'wave',BYTE:'wave',ONDES:'radar'};
 let banTxt='',banUntil=0,lastSt=0,lastStT=0;const stepHit={};
 function banner(x){banTxt=x;banUntil=performance.now()+1200}
 function oled(){const st=STY[S.style];$('oTxt').textContent=`${st.n}, ${S.bpm} BPM, pièce ${st.pc||1}, volume ${Math.round(S.vol*10)}${S.hold?', HOLD':''}`}
@@ -624,6 +624,10 @@ function drawOled(now){const ct=ctx?ctx.currentTime:0,st=STY[S.style],fam=FAM[st
     bx.globalAlpha=.25+.75*a;bx.beginPath();bx.arc(cx+Math.cos(an)*r,cy+Math.sin(an)*r,1+a*1.8,0,7);bx.fill()}
    const an=(lastSt%spb)/spb*2*Math.PI-Math.PI/2;bx.globalAlpha=.8;bx.beginPath();bx.moveTo(cx,cy);bx.lineTo(cx+Math.cos(an)*(r-4),cy+Math.sin(an)*(r-4));bx.stroke();
    bx.globalAlpha=.6;bx.beginPath();bx.arc(cx,cy,3+F.mot*8,0,7);bx.stroke()}
+  else if(fam=='harm'){const L=ev.slice(-2),m1=L[1]?L[1].m:60,m0=L[0]?L[0].m:55,r=Math.pow(2,(((m1-m0)%12+12)%12||7)/12),ph=ct*.6;bx.globalAlpha=.85;bx.beginPath();
+   for(let u=0;u<70;u+=.12){const k=Math.exp(-u*.035),x=64+34*Math.sin(u+ph)*k,y=33+20*Math.sin(u*r+ph*.7+1)*k;u?bx.lineTo(x,y):bx.moveTo(x,y)}bx.stroke()}
+  else if(fam=='ink'){let pr=null,iv=oEv.filter(e=>ct-e.t<6&&e.t<=ct+.02);const lv=iv.filter(e=>e.v==1);if(lv.length>2)iv=lv;iv.forEach(e=>{const ag=ct-e.t,x=124-ag*20,y=52-(((e.m-40)%36+36)%36)*1.15;bx.globalAlpha=cl(1-ag/6);
+    bx.beginPath();bx.arc(x,y,1+Math.min(ag,1.5)*1.6,0,7);bx.fill();if(pr&&Math.abs(pr[0]-x)<30){bx.lineWidth=1;bx.beginPath();bx.moveTo(pr[0],pr[1]);bx.lineTo(x,y);bx.stroke()}pr=[x,y]})}
   else if(fam=='hor'){const hy=24,sc=(ct*S.bpm/60)%1;bx.globalAlpha=.5;for(let i=-6;i<=6;i++){bx.beginPath();bx.moveTo(64+i*4,hy);bx.lineTo(64+i*26,56);bx.stroke()}
    for(let k=0;k<5;k++){const y=hy+Math.pow((k+sc)/5,2)*32;bx.globalAlpha=.3+.7*(y-hy)/32;bx.beginPath();bx.moveTo(0,y);bx.lineTo(OW,y);bx.stroke()}
    bx.globalAlpha=.35+.3*F.light;bx.beginPath();bx.arc(64,hy,9,Math.PI,0);bx.fill();
