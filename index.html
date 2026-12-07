@@ -40,6 +40,7 @@ h2{font-size:22px;margin:0 0 12px}
 [hidden]{display:none!important}
 .wake span{background:rgba(5,12,12,.75);padding:12px 20px;border-radius:30px;border:1px solid rgba(125,255,180,.5)}
 .ver{text-align:center;font-size:13px;color:var(--mute);margin:6px 0 0}
+.ver select{font:inherit;color:var(--ink);background:var(--panel);border:1px solid var(--line);border-radius:6px;padding:2px 6px;min-height:32px}
 .hint{text-align:center;color:var(--mute);font-size:14px;margin:14px auto 0;max-width:46ch}
 .card{background:var(--panel);border:1px solid var(--line);border-radius:14px;padding:16px 18px;margin-bottom:14px}
 .row{display:flex;flex-wrap:wrap;align-items:center;gap:10px}
@@ -81,7 +82,8 @@ kbd{font:13px Silkscreen,monospace;border:1px solid var(--line);border-radius:4p
 <button class="wake" id="wake"><span>Toucher pour réveiller</span></button>
 </div>
 <div class="shadow"></div>
-<p class="ver" id="ver">Version du 7 déc. 2026, 01 h 01</p>
+<p class="ver"><label>Au démarrage <select id="demarrage"><option value="hasard">Hasard</option><option value="reprendre">Reprendre le dernier style</option></select></label></p>
+<p class="ver" id="ver">Version du 7 déc. 2026, 01 h 02</p>
 
 </div>
 <div>
@@ -670,7 +672,7 @@ function tapeStop(){const n=ctx.currentTime,f=sweep.frequency;f.cancelScheduledV
  const o=ctx.createOscillator(),g=ctx.createGain();o.type='triangle';o.frequency.setValueAtTime(240,n);o.frequency.exponentialRampToValueAtTime(30,n+.45);adsr(g,n,.005,.12,.45);o.connect(g);g.connect(master);o.start(n);o.stop(n+.5)}
 function shake(){if(S.hold)return;impulse=1;tapeStop();variation();banner('PIECE '+(STY[S.style].pc||1))}
 function hit(){if(S.hold)return;impulse=1;fill=true;mutate(3);peb.animate?.([{filter:'brightness(1.5)'},{filter:'none'}],{duration:260})}
-let lt=performance.now();
+let lt=performance.now(),fadeT=0,savedSt=-1;
 function frame(now){const dt=Math.min(.1,(now-lt)/1000);lt=now;
  if(micOn&&micA)micFrame(now);
  if(camOn&&video&&video.readyState>=2&&now-lastCam>66){lastCam=now;camFrame()}
@@ -687,7 +689,7 @@ function frame(now){const dt=Math.min(.1,(now-lt)/1000);lt=now;
   let fb=S.style==1?Math.min(.8,.48+.3*p.space):st.fb;if(n<throwUntil)fb=.9;
   dlyFb.gain.setTargetAtTime(fb,n,.08);dlyLp.frequency.setTargetAtTime(S.style==1?900+p.br*2200:3200,n,.2);
   dly.delayTime.setTargetAtTime(60/S.bpm*.75,n,.2);hissG.gain.setTargetAtTime(S.style==1?.012:st.n=='LOFI'?.008:0,n,.3);
-  master.gain.setTargetAtTime(S.vol*S.vol*st.trim,n,.05)}
+  master.gain.setTargetAtTime(S.vol*S.vol*st.trim*cl((performance.now()-fadeT)/4000),n,.05);if(S.style!=savedSt){savedSt=S.style;try{localStorage.setItem('galetStyle',S.style)}catch(e){}}}
  $('mAmb').style.width=F.amb*100+'%';$('mLight').style.width=F.light*100+'%';$('mMot').style.width=F.mot*100+'%';
  $('mHy').style.width=(1-F.hy)*100+'%';$('mHx').style.left=F.hx*100+'%';drawOled(now);
  g2.globalCompositeOperation='destination-out';g2.fillStyle='rgba(0,0,0,.2)';g2.fillRect(0,0,W,H);g2.globalCompositeOperation='source-over';
@@ -707,7 +709,9 @@ requestAnimationFrame(frame);
 oled();
 function wake(){if(S.on)return;if(!ctx)initAudio();ctx.resume();S.on=true;next=ctx.currentTime+.1;$('wake').hidden=true;
  // à l'allumage : style et pièce au hasard
- silenceAcid();S.hold=false;S.style=(rnd()*STY.length)|0;S.bpm=STY[S.style].bpmU||STY[S.style].bpm;variation();STY[S.style].pc=1+((rnd()*99)|0);oled();banner(STY[S.style].n)}
+ silenceAcid();S.hold=false;fadeT=performance.now();
+ let last=-1,mode0='hasard';try{last=+(localStorage.getItem('galetStyle')??-1);mode0=localStorage.getItem('galetDemarrage')||'hasard'}catch(e){}
+ if(mode0=='reprendre'&&last>=0&&last<STY.length)S.style=last;else{do{S.style=(rnd()*STY.length)|0}while(S.style==last&&STY.length>1)}S.bpm=STY[S.style].bpmU||STY[S.style].bpm;variation();STY[S.style].pc=1+((rnd()*99)|0);oled();banner(STY[S.style].n)}
 function sleep(){S.on=false;S.hold=false;if(ctx)ctx.suspend();$('wake').hidden=false;oled()}
 $('wake').onclick=wake;
 function silenceAcid(){if(acid){acid.g.gain.cancelScheduledValues(ctx.currentTime);acid.g.gain.setTargetAtTime(0,ctx.currentTime,.01)}}
@@ -753,6 +757,7 @@ addEventListener('keydown',e=>{if(e.target.tagName=='INPUT'||e.repeat)return;con
  if(k=='1'||k=='a')A();else if(k=='2'||k=='b')B();else if(k=='3'||k=='c')C();else if(k=='h')hold();else if(k=='-'){S.vol=Math.round(cl(S.vol-.1)*10)/10;oled()}});
 peb.addEventListener('pointerdown',e=>{if(e.target.closest('button'))return;if(!S.on)return;const r=peb.getBoundingClientRect(),y=(e.clientY-r.top)/r.height,deg=Math.round((1-y)*10)-2,n=ctx.currentTime;
  taps2.push({deg,t:n});leadNote(n+.01,deg,.7);clearTimeout(tapTimer);tapTimer=setTimeout(capture,1500)});
+{const sel=$('demarrage');try{sel.value=localStorage.getItem('galetDemarrage')||'hasard'}catch(e){}sel.onchange=()=>{try{localStorage.setItem('galetDemarrage',sel.value)}catch(e){}}}
 let lp=null;
 peb.addEventListener('pointermove',e=>{const r=peb.getBoundingClientRect(),x=(e.clientX-r.left)/r.width,y=(e.clientY-r.top)/r.height,n=performance.now();
  if(lp){const dt=Math.max(8,n-lp.t)/1000,sp=Math.hypot(x-lp.x,y-lp.y)/dt;ptrMot=Math.max(ptrMot,cl(sp/2.5))}
