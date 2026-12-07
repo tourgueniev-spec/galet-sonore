@@ -89,7 +89,7 @@ kbd{font:13px Silkscreen,monospace;border:1px solid var(--line);border-radius:4p
 <div class="chips"><span class="small" id="rMode" hidden>ÉCOUTE</span><button class="mchip" aria-pressed="true">Écoute</button><button class="mchip" aria-pressed="false">Piano</button><button class="mchip" aria-pressed="false">Thérémine</button><button class="mchip" aria-pressed="false">Basse</button><button class="mchip" aria-pressed="false">Rythmes</button></div>
 <p class="ver"><label><input type="checkbox" id="snap" checked> Thérémine aimanté sur la gamme</label></p></div>
 <p class="ver"><label>Au démarrage <select id="demarrage"><option value="hasard">Hasard</option><option value="reprendre">Reprendre le dernier style</option></select></label></p>
-<p class="ver" id="ver">Version du 7 déc. 2026, 04 h 14</p>
+<p class="ver" id="ver">Version du 7 déc. 2026, 12 h 43</p>
 
 </div>
 <div>
@@ -613,7 +613,7 @@ function playMotif(st,t,spb){if(!motif)return;const L=spb*2,rel=st-motif.start;i
 const OW=128,OH=128,od=document.createElement('canvas');od.width=OW;od.height=OH;const ox=od.getContext('2d'),ob=document.createElement('canvas');ob.width=OW;ob.height=OH;
 const bx=ob.getContext('2d',{willReadFrequently:true}),oImg=ox.createImageData(OW,OH),BAY=[0,8,2,10,12,4,14,6,3,11,1,9,15,7,13,5];
 const FAM={BRUME:'cons',IMPRESSION:'cons',RAGA:'ink',AIR:'cons',TINTIN:'cons',PULSE:'ring',GAMELAN:'ring',BALAFON:'ring',GNAWA:'ring',PHASE:'harm',IRLANDE:'ink',
- DUB:'hor',BERLIN:'hor',LOFI:'hor',BAROQUE:'harm',ACID:'wave',BYTE:'wave',ONDES:'radar'};
+ DUB:'hor',BERLIN:'hor',LOFI:'hor',BAROQUE:'harm',ACID:'wave',BYTE:'wave',ONDES:'radar',DRONE:'harm'};
 let banTxt='',banUntil=0,lastSt=0,lastStT=0;const stepHit={};
 function banner(x){banTxt=x;banUntil=performance.now()+1200}
 function oled(){const st=STY[S.style];$('oTxt').textContent=`${st.n}, ${S.bpm} BPM, pièce ${st.pc||1}, volume ${Math.round(S.vol*10)}${S.hold?', HOLD':''}`}
@@ -726,6 +726,35 @@ function drawRond(now){if(!RW)return;const c=RW/2,R=c-2,ct=ctx?ctx.currentTime:0
   const [x,y]=pol(ph,1);rx.globalAlpha=.6;rx.beginPath();rx.moveTo(c,c);rx.lineTo(x,y);rx.stroke();rx.globalAlpha=.8;rx.fillText(DM.on?'actif':'',c,c)}
  if(RM.down&&RM.down.last){}
  rx.globalAlpha=1}
+// --- DRONE : fondamentale tenue + quinte + octave désaccordées qui battent, filtre et harmoniques sur des cycles de 30 à 90 s ---
+const DRM={dor:[0,2,3,5,7,9,10],phr:[0,1,3,5,7,8,10],quinte:[0,7]};
+const DR0={base:38,mode:'dor',tb:'cordes',cyc:1,off:0,prevOff:0,glideT:-99,segs:[]};
+function drGen(){Object.assign(DR0,{base:pick([36,38,40,41,43]),mode:pick(['dor','phr','quinte']),tb:pick(['orgue','cordes','bruit','tanpura']),cyc:.6+rnd()*.9,off:0,prevOff:0,glideT:-99})}
+drGen();
+// cycle lent : période de 30 à 90 s, réglée par B (tempo) et par la pièce
+const drPer=()=>cl(60*(60/S.bpm)/DR0.cyc,30,90);
+function drCut(t,p){const ph=Math.sin(t*2*Math.PI/drPer()),ph2=Math.sin(t*2*Math.PI/(drPer()*1.618));return cl(180+(250+F.light*1400)*(1+ph*.6)*(1+(1-F.hy)*1.5+F.mot)+ph2*120,90,9000)}
+function drHarm(t){return cl(.25+.35*Math.sin(t*2*Math.PI/(drPer()*.73))+.5*(1-F.hy)+.6*F.amb,0,1.2)}
+function drSeg(t,dur,p){const g=ctx.createGain(),fl=ctx.createBiquadFilter(),hg=ctx.createGain(),f0=mtof(DR0.base),from=Math.pow(2,DR0.prevOff/12),to=Math.pow(2,DR0.off/12),gl=t-DR0.glideT<1?8:0;
+ fl.type='lowpass';fl.Q.value=DR0.tb=='bruit'?1:3;fl.frequency.setValueAtTime(drCut(t,p),t);fl.frequency.linearRampToValueAtTime(drCut(t+dur,p),t+dur);
+ const fd=Math.min(3,dur*.3);g.gain.setValueAtTime(0,t);g.gain.linearRampToValueAtTime(1,t+fd);g.gain.setValueAtTime(1,t+dur-fd);g.gain.linearRampToValueAtTime(0,t+dur);
+ hg.gain.setValueAtTime(drHarm(t),t);hg.gain.linearRampToValueAtTime(drHarm(t+dur),t+dur);fl.connect(g);route(g,0,.6,.15);
+ const parts=[[1,.05,fl],[1.5,.03,fl],[2,.028,fl],[3,.016,hg],[4,.012,hg],[6,.008,hg]];hg.connect(fl);
+ parts.forEach(([r,v,dst],k)=>{for(const det of[-6,5,11]){if(DR0.tb=='bruit'){const s=ctx.createBufferSource(),b=ctx.createBiquadFilter(),vg=ctx.createGain();s.buffer=nbuf;s.loop=true;b.type='bandpass';b.Q.value=40;
+   b.frequency.setValueAtTime(f0*r*from*Math.pow(2,det/1200),t);if(gl)b.frequency.exponentialRampToValueAtTime(f0*r*to*Math.pow(2,det/1200),t+gl);vg.gain.value=v*9;s.connect(b);b.connect(vg);vg.connect(dst);s.start(t,rnd());s.stop(t+dur+.05);continue}
+  const o=ctx.createOscillator(),vg=ctx.createGain();o.type=DR0.tb=='orgue'?(k%2?'triangle':'sine'):'sawtooth';o.detune.value=det;
+  o.frequency.setValueAtTime(f0*r*from,t);if(gl)o.frequency.exponentialRampToValueAtTime(f0*r*to,t+gl);else o.frequency.setValueAtTime(f0*r*to,t);
+  vg.gain.value=v*(DR0.tb=='orgue'?1.4:1)*(DR0.tb=='tanpura'?.5:1);o.connect(vg);vg.connect(dst);o.start(t);o.stop(t+dur+.05)}});
+ DR0.segs.push({g,end:t+dur});DR0.segs=DR0.segs.filter(x=>x.end>ctx.currentTime);ring(DR0.base+24,0,3,t)}
+function drGlide(){if(S.hold)return;const sc=DRM[DR0.mode];DR0.prevOff=DR0.off;let o;do{o=pick(sc)-(rnd()<.5?12:0)}while(o==DR0.off&&sc.length>1);DR0.off=cl(o,-12,10);
+ const n=ctx.currentTime;DR0.glideT=n;DR0.segs.forEach(x=>{x.g.gain.cancelScheduledValues(n);x.g.gain.setValueAtTime(x.g.gain.value,n);x.g.gain.linearRampToValueAtTime(0,n+5)});
+ drSeg(n+.05,2*16*60/S.bpm/4+3,P());banner('GLISSE')}
+STY.push({n:'DRONE',bpm:60,rv:.7,fb:.3,trim:3.4});
+PLAY.push((s,bar,t,p,sd,st)=>{const seg=16*sd*2;
+ if(s==0&&bar%2==0||DR0.segs.every(x=>x.end<t+.2))drSeg(t,seg+3,p);
+ if(DR0.tb=='tanpura'&&s%4==0){const k=(st/4)%4,m=DR0.base+12+DR0.off+[7,12,12,0][k];vc(t,mtof(m),{type:'sawtooth',cut:600+p.br*1500,em:3,q:8,v:.07,d:3,a:.005,pan:(k-1.5)*.3,rv:.5});ring(m,(k-1.5)*.3,0,t)}
+ if(F.amb>.45&&s==8&&rnd()<F.amb)bell(t,mtof(DR0.base+24+DR0.off+pick(DRM[DR0.mode])),.025,.1,4,rnd()-.5,2.01)});
+FILL.push((t,p,sd)=>{bell(t,mtof(DR0.base+36+DR0.off),.04,.2,5,0,2.01)});
 let next=0,step=0,fill=false;
 function sched(){while(next<ctx.currentTime+.12){play(step,next);next+=60/S.bpm/(STY[S.style].div||4);step++}}
 function play(st,t){
@@ -757,7 +786,7 @@ function micFrame(now){micA.getFloatTimeDomainData(micBuf);let s=0;for(const x o
 // HOLD : le claquement et la secousse ne font plus muter, ils n'ajoutent qu'un petit effet
 function tapeStop(){const n=ctx.currentTime,f=sweep.frequency;f.cancelScheduledValues(n);f.setValueAtTime(20000,n);f.exponentialRampToValueAtTime(160,n+.35);f.setValueAtTime(160,n+.5);f.exponentialRampToValueAtTime(20000,n+1.4);
  const o=ctx.createOscillator(),g=ctx.createGain();o.type='triangle';o.frequency.setValueAtTime(240,n);o.frequency.exponentialRampToValueAtTime(30,n+.45);adsr(g,n,.005,.12,.45);o.connect(g);g.connect(master);o.start(n);o.stop(n+.5)}
-function shake(){if(S.hold)return;DM.on=false;DM.off=[0,0,0];DM.hh=DM.hh.map((_,i)=>i%2==0);DM.sn=DM.sn.map((_,i)=>i==4||i==12);DM.kk=DM.kk.map((_,i)=>i==0||i==5);impulse=1;tapeStop();variation();banner('PIECE '+(STY[S.style].pc||1))}
+function shake(){if(S.hold)return;if(STY[S.style].n=="DRONE"){impulse=1;drGlide();return}DM.on=false;DM.off=[0,0,0];DM.hh=DM.hh.map((_,i)=>i%2==0);DM.sn=DM.sn.map((_,i)=>i==4||i==12);DM.kk=DM.kk.map((_,i)=>i==0||i==5);impulse=1;tapeStop();variation();banner('PIECE '+(STY[S.style].pc||1))}
 function hit(){if(S.hold)return;impulse=1;fill=true;mutate(3);peb.animate?.([{filter:'brightness(1.5)'},{filter:'none'}],{duration:260})}
 let lt=performance.now(),fadeT=0,savedSt=-1;
 function frame(now){const dt=Math.min(.1,(now-lt)/1000);lt=now;
@@ -802,7 +831,7 @@ function wake(){if(S.on)return;if(!ctx)initAudio();ctx.resume();S.on=true;next=c
 function sleep(){S.on=false;S.hold=false;if(ctx)ctx.suspend();$('wake').hidden=false;oled()}
 $('wake').onclick=wake;
 function silenceAcid(){if(acid){acid.g.gain.cancelScheduledValues(ctx.currentTime);acid.g.gain.setTargetAtTime(0,ctx.currentTime,.01)}}
-function nextStyle(){silenceAcid();S.style=(S.style+1)%STY.length;S.bpm=STY[S.style].bpmU||STY[S.style].bpm;oled();banner(STY[S.style].n)}
+function nextStyle(){silenceAcid();if(ctx){const n=ctx.currentTime;DR0.segs.forEach(x=>{x.g.gain.cancelScheduledValues(n);x.g.gain.setValueAtTime(x.g.gain.value,n);x.g.gain.linearRampToValueAtTime(0,n+2)});DR0.segs=[]}S.style=(S.style+1)%STY.length;S.bpm=STY[S.style].bpmU||STY[S.style].bpm;oled();banner(STY[S.style].n)}
 function variation(){const h=S.hold;S.hold=false;
  if(S.style==0)ap=Array.from({length:16},acidStep0);
  else if(S.style==1){dubPat=pick(DPATS);dubRoot=pick([0,5,-2,3])}
@@ -817,7 +846,8 @@ function variation(){const h=S.hold;S.hold=false;
  else if(S.style==10){aBar0=1e9;airGen()}
  else if(S.style<=15)EXTRA[S.style-11].vari();
  else if(S.style==16)lofiGen();
- else devGen();
+ else if(S.style==17)devGen();
+ else drGen();
  STY[S.style].pc=(STY[S.style].pc||1)+1;oled();
  banner('PIECE '+(STY[S.style].pc||1));S.hold=h;peb.animate?.([{filter:'brightness(1.4)'},{filter:'none'}],{duration:300})}
 function hold(){S.hold=!S.hold;oled();banner(S.hold?'HOLD':'LIBRE')}
