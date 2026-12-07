@@ -80,9 +80,9 @@ kbd{font:13px Silkscreen,monospace;border:1px solid var(--line);border-radius:4p
 <canvas id="viz"></canvas>
 <div class="oled1"><canvas id="oledC" width="128" height="64" aria-hidden="true"></canvas></div><canvas id="rond" hidden></canvas>
 <div class="btns">
-<div class="bt"><button id="bA" aria-label="A, style, tenir pour HOLD">A</button>style · hold</div>
-<div class="bt"><button id="bB" aria-label="B, tempo">B</button>tempo</div>
-<div class="bt"><button id="bC" aria-label="C, volume plus, tenir pour baisser">C</button>volume</div>
+<div class="bt"><button id="bA" aria-label="A, style suivant, double précédent, tenir 1 s pour la liste, 3 s pour éteindre">A</button>style · liste</div>
+<div class="bt"><button id="bB" aria-label="B, tempo, double nouvelle pièce, tenir 1 s pour l'instrument, 3 s pour les réglages">B</button>tempo · jeu</div>
+<div class="bt"><button id="bC" aria-label="C, volume plus, double moins, tenir 1 s pour HOLD">C</button>volume · hold</div>
 </div>
 <button class="wake" id="wake"><span>Toucher pour réveiller</span></button>
 </div>
@@ -91,7 +91,7 @@ kbd{font:13px Silkscreen,monospace;border:1px solid var(--line);border-radius:4p
 <div hidden><span id="rMode"></span><input type="checkbox" id="snap"></div></div>
 <p class="ver"><label><input type="checkbox" id="gliss"> Thérémine : glissando libre (sinon calé sur la gamme)</label></p>
 <p class="ver"><label>Au démarrage <select id="demarrage"><option value="hasard">Hasard</option><option value="reprendre">Reprendre le dernier style</option></select></label></p>
-<p class="ver" id="ver">Version du 7 déc. 2026, 17 h 30</p>
+<p class="ver" id="ver">Version du 7 déc. 2026, 17 h 42</p>
 
 </div>
 <div>
@@ -628,11 +628,13 @@ function oled(){const st=STY[S.style];$('oTxt').textContent=`${st.n}, ${S.bpm} B
 function drawOled(now){const ct=ctx?ctx.currentTime:0,st=STY[S.style],fam=FAM[st.n]||'cons',spb=4*(st.div||4);
  bx.fillStyle='#000';bx.fillRect(0,0,OW,OH);bx.fillStyle='#fff';bx.strokeStyle='#fff';bx.lineWidth=1;
  const ev=oEv.filter(e=>ct-e.t<4&&e.t<=ct+.02);
- if(now<banUntil){bx.font='16px Silkscreen,monospace';bx.textAlign='center';bx.textBaseline='middle';bx.fillText(banTxt,64,32);bx.textAlign='left'}
+ if(LIST.open)drawList();
+ else if(now<banUntil){bx.font='16px Silkscreen,monospace';bx.textAlign='center';bx.textBaseline='middle';bx.fillText(banTxt,64,32);bx.textAlign='left'}
  else{
-  bx.font='8px Silkscreen,monospace';bx.textBaseline='top';bx.fillText(INS.on?'THEREMINE':st.n,1,0);bx.textAlign='right';bx.fillText(S.bpm+'',127,0);bx.textAlign='left';
-  bx.fillText('P'+(st.pc||1)+(S.hold?' H':''),1,56);for(let i=0;i<5;i++){if(S.vol>=(i+1)/5-.01)bx.fillRect(100+i*5,58,3,5);else bx.strokeRect(100.5+i*5,58.5,2,4)}
-  const mu=P().mut;bx.strokeRect(40.5,58.5,40,4);bx.fillRect(41,59,38*mu,3);
+  bx.font='8px Silkscreen,monospace';bx.textBaseline='top';const hd=INS.on?'THEREMINE':pad2(posOf(S.style)+1)+'/'+ORDER.length+' '+st.n+' P'+(st.pc||1);bx.fillText(hd,1,0);
+  if(bx.measureText(hd).width<108){bx.textAlign='right';bx.fillText(S.bpm+'',127,0);bx.textAlign='left'}
+  bx.fillText(S.hold?'HOLD':S.inf!='tout'?S.inf.slice(0,4).toUpperCase():'',1,56);for(let i=0;i<5;i++){if(S.vol>=(i+1)/5-.01)bx.fillRect(100+i*5,58,3,5);else bx.strokeRect(100.5+i*5,58.5,2,4)}
+  const mu=P().mut;bx.strokeRect(40.5,58.5,40,4);bx.fillRect(41,59,38*mu,3);if(locked()){bx.fillRect(84,57,7,6);bx.strokeRect(85.5,54.5,4,4)}
   bx.save();bx.beginPath();bx.rect(0,10,OW,45);bx.clip();
   if(INS.on){const m=Math.round(INS.m),nn=['DO','DO#','RE','MIb','MI','FA','FA#','SOL','SOL#','LA','SIb','SI'][(m%12+12)%12];bx.font='16px Silkscreen,monospace';bx.textAlign='center';bx.fillText(nn+(Math.floor(m/12)-1),64,16);bx.font='8px Silkscreen,monospace';
    bx.strokeRect(8.5,40.5,111,5);bx.fillRect(9,41,110*INS.a,4);for(let i=0;i<=14;i++)bx.fillRect(9+i*110/14,47,1,2);bx.fillRect(122,52-INS.vol*40,4,INS.vol*40);bx.fillText(INS.strip?'BANDE':'INCLIN.',64,30);bx.textAlign='left'}
@@ -806,6 +808,9 @@ function frame(now){const dt=Math.min(.1,(now-lt)/1000);lt=now;
  ptrMot*=Math.exp(-dt/.35);if(!camOn)camMot=0;tiltMot*=Math.exp(-dt/.4);
  T.mot=Math.max(tiltMot,simMot);simMot*=Math.exp(-dt/.5);
  if(tilt){T.hx=tilt.x;T.hy=tilt.y}else{T.hx=$('sTx').value/100;T.hy=1-$('sTy').value/100}
+ lockTick(dt);listTick(now);
+ // Influences : quels capteurs ont la main (Tout / Écoute = micro / Ondes = radio seule / Mouvement = MPU-6050 / Calme = aucun)
+ if(!INS.on&&S.inf!='tout'){const i=S.inf;if(i!='ecoute')T.amb=.25;if(i!='mouvement'){T.mot=0;T.hx=.5;T.hy=.5}T.light=.5}
  // HOLD : les capteurs ne changent plus rien, les réglages actuels sont figés
  if(!S.hold){const kf=1-Math.exp(-dt/.2),ks=1-Math.exp(-dt/6);
   F.mot+=(T.mot-F.mot)*kf;F.hx+=(T.hx-F.hx)*kf;F.hy+=(T.hy-F.hy)*kf;F.amb+=(T.amb-F.amb)*ks;F.light+=(T.light-F.light)*ks}
@@ -828,20 +833,31 @@ function frame(now){const dt=Math.min(.1,(now-lt)/1000);lt=now;
  if(rings.length>400)rings.splice(0,rings.length-400);
  requestAnimationFrame(frame)}
 requestAnimationFrame(frame);
-// ---------- boutons / OLED ----------
-// A court = style suivant (avec ses réglages) ; A double = nouvelle variation ; A tenu 1 s = HOLD ; A tenu 3 s = éteindre
-// B : taps = tap tempo (retenu par style) ; C court = volume + ; C tenu = volume - en continu
-
+// ---------- boutons / OLED : appui, double appui, tenu 1 s, tenu 3 s (l'action part au relâcher) ----------
+// A musique : appui = style suivant ; double = style précédent ; 1 s = Liste ; 3 s = allumer / éteindre
+// B jeu : appui = tempo (affiche, des taps le règlent) ; double = nouvelle pièce ; 1 s = instrument ; 3 s = réglages
+// C volume : appui = volume + ; double = volume − ; tenu 1 s = HOLD (dans la Liste : épingler un favori)
+// Liste : un seul niveau. A descend, B monte, C choisit, A double = section suivante, C tenu 1 s = favori, anneau = molette
+const ORDER=['ACID','BYTE','BERLIN','DUB','PULSE','LOFI','GAMELAN','BALAFON','GNAWA','RAGA','IRLANDE','BAROQUE','PHASE','IMPRESSION','TINTIN','BRUME','AIR','ONDES','DRONE'].map(n=>STY.findIndex(s=>s.n==n)).filter(i=>i>=0);
+const FAMS=[['RYTHMES',6],['MONDE',5],['SAVANT',4],['AMBIANT',4]];
+const posOf=i=>ORDER.indexOf(i);
+const pad2=n=>String(n).padStart(2,'0');
+const ls=(k,d)=>{try{return localStorage.getItem(k)??d}catch(e){return d}},lsSet=(k,v)=>{try{localStorage.setItem(k,v)}catch(e){}};
+S.inf=ls('galetInfluence','tout');S.lockAuto=ls('galetVerrou','1')=='1';
+let favs=[];try{favs=JSON.parse(ls('galetFavoris','[]'))}catch(e){favs=[]}
 oled();
 function wake(){if(S.on)return;if(!ctx)initAudio();ctx.resume();S.on=true;next=ctx.currentTime+.1;$('wake').hidden=true;
  // à l'allumage : style et pièce au hasard
  silenceAcid();S.hold=false;fadeT=performance.now();
  let last=-1,mode0='hasard';try{last=+(localStorage.getItem('galetStyle')??-1);mode0=localStorage.getItem('galetDemarrage')||'hasard'}catch(e){}
  if(mode0=='reprendre'&&last>=0&&last<STY.length)S.style=last;else{do{S.style=(rnd()*STY.length)|0}while(S.style==last&&STY.length>1)}S.bpm=STY[S.style].bpmU||STY[S.style].bpm;variation();STY[S.style].pc=1+((rnd()*99)|0);oled();banner(STY[S.style].n)}
-function sleep(){S.on=false;S.hold=false;if(ctx)ctx.suspend();$('wake').hidden=false;oled()}
+function sleep(){if(LIST.open)LIST.open=false;if(INS.on)insToggle();S.on=false;S.hold=false;if(ctx)ctx.suspend();$('wake').hidden=false;oled()}
 $('wake').onclick=wake;
 function silenceAcid(){if(acid){acid.g.gain.cancelScheduledValues(ctx.currentTime);acid.g.gain.setTargetAtTime(0,ctx.currentTime,.01)}}
-function nextStyle(){silenceAcid();if(ctx){const n=ctx.currentTime;DR0.segs.forEach(x=>{x.g.gain.cancelScheduledValues(n);x.g.gain.setValueAtTime(x.g.gain.value,n);x.g.gain.linearRampToValueAtTime(0,n+2)});DR0.segs=[]}S.style=(S.style+1)%STY.length;S.bpm=STY[S.style].bpmU||STY[S.style].bpm;oled();banner(STY[S.style].n)}
+function setStyle(i,quiet){if(i==S.style)return;silenceAcid();if(ctx){const n=ctx.currentTime;DR0.segs.forEach(x=>{x.g.gain.cancelScheduledValues(n);x.g.gain.setValueAtTime(x.g.gain.value,n);x.g.gain.linearRampToValueAtTime(0,n+2)});DR0.segs=[]}
+ S.style=i;S.bpm=STY[i].bpmU||STY[i].bpm;fadeT=Math.min(fadeT,performance.now()-1600);if(performance.now()-fadeT>4000)fadeT=performance.now()-1600;oled();if(!quiet)banner(STY[i].n)}
+const stepStyle=d=>setStyle(ORDER[(posOf(S.style)+d+ORDER.length)%ORDER.length]);
+const nextStyle=()=>stepStyle(1),prevStyle=()=>stepStyle(-1);
 function variation(){const h=S.hold;S.hold=false;
  if(S.style==0)ap=Array.from({length:16},acidStep0);
  else if(S.style==1){dubPat=pick(DPATS);dubRoot=pick([0,5,-2,3])}
@@ -861,19 +877,62 @@ function variation(){const h=S.hold;S.hold=false;
  STY[S.style].pc=(STY[S.style].pc||1)+1;oled();
  banner('PIECE '+(STY[S.style].pc||1));S.hold=h;peb.animate?.([{filter:'brightness(1.4)'},{filter:'none'}],{duration:300})}
 function hold(){S.hold=!S.hold;oled();banner(S.hold?'HOLD':'LIBRE')}
-function press(el,{down,short,long,longMs=600}){let t0=0,tm=[],fired=false;
- el.addEventListener('pointerdown',e=>{e.preventDefault();wake();t0=performance.now();fired=false;el.classList.add('dn');down&&down();
-  tm=(long||[]).map(([ms,fn])=>setTimeout(()=>{fired=true;fn()},ms))});
- const up=cancel=>{el.classList.remove('dn');tm.forEach(clearTimeout);tm=[];if(!cancel&&!fired&&t0)short&&short();t0=0};
- el.addEventListener('pointerup',()=>up(false));el.addEventListener('pointerleave',()=>t0&&up(true));el.addEventListener('pointercancel',()=>up(true));
+// ---- Liste (un seul niveau, sections les unes après les autres) ----
+const INFS=[['tout','TOUT'],['ecoute','ECOUTE'],['ondes','ONDES'],['mouvement','MOUVEMENT'],['calme','CALME']];
+const LIST={open:false,items:[],cur:0,prev:null,t:0,mt:0,acc:0};
+function buildList(){const it=[];
+ if(favs.length)favs.forEach(i=>it.push({sec:'FAVORIS',k:'sty',i}));else it.push({sec:'FAVORIS',k:'none'});
+ it.push({sec:'INSTRUMENTS',k:'ins',v:false,l:'ECOUTE'},{sec:'INSTRUMENTS',k:'ins',v:true,l:'THEREMINE'});
+ let p=0;FAMS.forEach(([f,n])=>{for(let j=0;j<n;j++,p++)it.push({sec:'STYLES',fam:f,k:'sty',i:ORDER[p]})});
+ INFS.forEach(([v,l])=>it.push({sec:'INFLUENCES',k:'inf',v,l}));
+ it.push({sec:'REGLAGES',k:'set',v:'dem'},{sec:'REGLAGES',k:'set',v:'lock'});
+ LIST.items=it}
+function listOpen(where){buildList();LIST.open=true;LIST.prev={style:S.style};LIST.t=LIST.mt=performance.now();LIST.acc=0;
+ const I=LIST.items;let c=where=='set'?I.findIndex(x=>x.k=='set'):I.findIndex(x=>x.sec=='STYLES'&&x.i==S.style);LIST.cur=Math.max(0,c);banTxt='';banUntil=0;navigator.vibrate?.(15)}
+function listMove(d){const n=LIST.items.length;LIST.cur=(LIST.cur+d+n)%n;LIST.t=LIST.mt=performance.now()}
+function listSection(){const I=LIST.items,s=I[LIST.cur].sec,f=I[LIST.cur].fam;let j=LIST.cur;do{j=(j+1)%I.length}while(I[j].sec==s&&I[j].fam==f&&j!=LIST.cur);LIST.cur=j;LIST.t=LIST.mt=performance.now()}
+function listClose(){LIST.open=false}
+function listCancel(){if(LIST.prev&&S.style!=LIST.prev.style)setStyle(LIST.prev.style,true);listClose();banner('ANNULE')}
+function listChoose(){const x=LIST.items[LIST.cur];LIST.t=performance.now();
+ if(x.k=='sty'){setStyle(x.i,true);listClose();banner(STY[x.i].n)}
+ else if(x.k=='ins'){if(x.v!=INS.on)insToggle();else banner(x.l);listClose()}
+ else if(x.k=='inf'){S.inf=x.v;lsSet('galetInfluence',x.v);listClose();banner(x.l)}
+ else if(x.k=='set'){if(x.v=='dem'){const s=$('demarrage');s.value=s.value=='hasard'?'reprendre':'hasard';lsSet('galetDemarrage',s.value)}else{S.lockAuto=!S.lockAuto;lsSet('galetVerrou',S.lockAuto?'1':'0')}}}
+function listPin(){const x=LIST.items[LIST.cur];if(x.k!='sty')return;const k=favs.indexOf(x.i);if(k>=0)favs.splice(k,1);else favs.push(x.i);lsSet('galetFavoris',JSON.stringify(favs));
+ const keep={sec:x.sec,i:x.i};buildList();let c=LIST.items.findIndex(y=>y.sec==keep.sec&&y.i==keep.i);if(c<0)c=LIST.items.findIndex(y=>y.sec=='STYLES'&&y.i==keep.i);LIST.cur=Math.max(0,c);LIST.t=performance.now();navigator.vibrate?.([10,40,10]);
+ if(!LIST.open)banner(k>=0?'RETIRE':'FAVORI')}
+function listLabel(x){if(x.k=='none')return'(C TENU = EPINGLER)';if(x.k=='sty')return STY[x.i].n;if(x.k=='ins'||x.k=='inf')return x.l;
+ if(x.v=='dem')return'DEPART '+($('demarrage').value=='hasard'?'HASARD':'REPRENDRE');return'VERROU AUTO '+(S.lockAuto?'OUI':'NON')}
+function listMark(x){if(x.k=='sty')return(x.i==S.style?'>':' ')+(favs.includes(x.i)?'*':' ');if(x.k=='ins')return x.v==INS.on?'> ':'  ';if(x.k=='inf')return x.v==S.inf?'> ':'  ';return'  '}
+function listTick(now){if(!LIST.open)return;if(now-LIST.t>5000){listCancel();return}
+ const x=LIST.items[LIST.cur];if(x.k=='sty'&&x.i!=S.style&&now-LIST.mt>600)setStyle(x.i,true)}
+function drawList(){const I=LIST.items,x=I[LIST.cur];bx.font='8px Silkscreen,monospace';bx.textBaseline='top';bx.globalAlpha=1;
+ let head;if(x.sec=='STYLES')head='STYLES '+pad2(posOf(x.i)+1)+'/'+ORDER.length;else{const S_=I.filter(y=>y.sec==x.sec);head=x.sec+' '+(S_.indexOf(x)+1)+'/'+S_.length}
+ bx.fillRect(0,0,OW,9);bx.fillStyle='#000';bx.fillText(head,2,1);if(x.fam){bx.textAlign='right';bx.fillText(x.fam,126,1);bx.textAlign='left'}bx.fillStyle='#fff';
+ const top=Math.max(0,Math.min(LIST.cur-1,I.length-4));
+ for(let r=0;r<4;r++){const j=top+r;if(j>=I.length)break;const y=11+r*13,it=I[j];if(it.sec!=(I[j-1]||{}).sec&&r>0){bx.globalAlpha=.5;bx.fillRect(0,y-2,OW,1);bx.globalAlpha=1}
+  if(j==LIST.cur){bx.fillRect(0,y,OW,12);bx.fillStyle='#000'}bx.fillText(listMark(it)+listLabel(it),2,y+2);bx.fillStyle='#fff'}}
+// ---- verrou automatique : sombre (poche) pendant 2 s = boutons verrouillés sauf A tenu 3 s ----
+let darkT=0;
+function lockTick(dt){if(S.lockAuto&&!INS.on&&T.light<.05)darkT+=dt;else darkT=0}
+const locked=()=>darkT>2;
+// ---- un bouton : appui / double / tenu 1 s / tenu 3 s ----
+function press(el,o){let t0=0,stage=0,tm=[],rep=null,pend=null,used=false,woke=false;
+ const tap=t=>{if(o.dbl&&(!o.dblIf||o.dblIf())){if(pend){clearTimeout(pend);pend=null;o.dbl()}else pend=setTimeout(()=>{pend=null;o.short(t)},o.dblMs||280)}else o.short(t)};
+ el.addEventListener('pointerdown',e=>{e.preventDefault();const wasOff=!S.on;wake();t0=performance.now();stage=0;used=wasOff;woke=wasOff;el.classList.add('dn');
+  tm=[setTimeout(()=>{if(o.rep&&(!o.repIf||o.repIf())){used=true;o.rep();rep=setInterval(o.rep,180)}},450),
+   setTimeout(()=>{if(woke)return;stage=1;navigator.vibrate?.(30);const l=o.l1lab&&o.l1lab();if(l&&!LIST.open)banner(l)},1000),
+   setTimeout(()=>{if(!o.l3||woke)return;stage=2;navigator.vibrate?.([30,60,30]);banner(o.l3lab?o.l3lab():'')},3000)]});
+ const up=cancel=>{el.classList.remove('dn');tm.forEach(clearTimeout);tm=[];clearInterval(rep);rep=null;if(!t0)return;const t=t0;t0=0;if(cancel)return;
+  if(woke)return;if(stage==2&&o.l3){o.l3();return}if(locked()){banner('VERROU');navigator.vibrate?.(80);return}
+  if(used)return;if(stage==1){o.l1&&o.l1();return}tap(t)};
+ el.addEventListener('pointerup',()=>up(false));el.addEventListener('pointerleave',()=>up(true));el.addEventListener('pointercancel',()=>up(true));
  el.addEventListener('contextmenu',e=>e.preventDefault());
- el.addEventListener('keydown',e=>{if(e.key=='Enter'||e.key==' '){e.preventDefault();wake();short&&short()}})}
-let aWait=null;
-function A(){if(aWait){clearTimeout(aWait);aWait=null;variation()}else aWait=setTimeout(()=>{aWait=null;nextStyle()},280)}
-let holdTog=false;
-press($('bA'),{short:A,long:[[1000,()=>{holdTog=true;hold()}],[3000,()=>{if(holdTog)hold();holdTog=false;sleep()}]],down:()=>{holdTog=false}});
+ el.addEventListener('keydown',e=>{if(e.key=='Enter'||e.key==' '){e.preventDefault();wake();tap(performance.now())}});
+ return{tap}}
+// B : un appui affiche le tempo, des taps le règlent (retenu pour ce style)
 let taps=[];
-function B(){const n=performance.now();if(taps.length&&n-taps[taps.length-1]>1600)taps=[];taps.push(n);
+function B(n){if(taps.length&&n-taps[taps.length-1]>1600)taps=[];taps.push(n);
  if(taps.length>=2){const iv=taps.slice(-4),avg=(iv[iv.length-1]-iv[0])/(iv.length-1);S.bpm=Math.round(cl(60000/avg,40,180));STY[S.style].bpmU=S.bpm}oled();banner(S.bpm+' BPM')}
 // mode instrument (thérémine) : B tenu 1 s pour entrer ou sortir
 const INS={on:false,a:.5,vol:0,m:60,strip:false,stripA:.5,stripT:-9};
@@ -881,25 +940,31 @@ function insToggle(){INS.on=!INS.on;if(INS.on){thStart({a:.5,r:0});banner('THERE
 function insFrame(now){if(!INS.on||!RM.th)return;RM.snap=!$('gliss').checked;INS.strip=now-INS.stripT<400;INS.a=INS.strip?INS.stripA:cl(T.hx);
  INS.vol=cl(.06+(F.light-T.light)*3.5);const n=ctx.currentTime,m=thPitch(INS.a),f=mtof(m);RM.th.o.frequency.setTargetAtTime(f,n,RM.snap?.02:.06);RM.th.o2.frequency.setTargetAtTime(f*2,n,.03);
  RM.th.v.gain.setTargetAtTime(INS.vol*.16,n,.05);RM.userUntil=n+.5;if(Math.round(m)!=Math.round(INS.m))ring(m,0,1,n);INS.m=m}
-press($('bB'),{short:B,long:[[1000,insToggle]]});
-let vRep=null;
-function C(){S.vol=Math.round(cl(S.vol+.2)*10)/10;oled();banner('VOL '+Math.round(S.vol*10))}
-press($('bC'),{short:C,long:[[450,()=>{vRep=setInterval(()=>{S.vol=Math.round(cl(S.vol-.1)*10)/10;oled();banner('VOL '+Math.round(S.vol*10));if(!$('bC').classList.contains('dn'))clearInterval(vRep)},180)}]]});
-addEventListener('pointerup',()=>vRep&&clearInterval(vRep));
-addEventListener('keydown',e=>{if(e.target.tagName=='INPUT'||e.repeat)return;const k=e.key.toLowerCase();wake();
- if(k=='1'||k=='a')A();else if(k=='2'||k=='b')B();else if(k=='3'||k=='c')C();else if(k=='h')hold();else if(k=='i')insToggle();else if(k=='-'){S.vol=Math.round(cl(S.vol-.1)*10)/10;oled()}});
+const volStep=d=>{S.vol=Math.round(cl(S.vol+d)*10)/10;oled();banner('VOL '+Math.round(S.vol*10))};
+const KA=press($('bA'),{short:()=>LIST.open?listMove(1):nextStyle(),dbl:()=>LIST.open?listSection():prevStyle(),
+ l1:()=>LIST.open?listCancel():listOpen(),l1lab:()=>'LISTE',l3:sleep,l3lab:()=>'ETEINDRE'});
+const KB=press($('bB'),{short:t=>LIST.open?listMove(-1):B(t),dbl:variation,dblIf:()=>!LIST.open,dblMs:350,
+ l1:()=>{if(LIST.open)listCancel();else insToggle()},l1lab:()=>INS.on?'ECOUTE':'THEREMINE',l3:()=>{if(!LIST.open)listOpen('set')},l3lab:()=>'REGLAGES'});
+const KC=press($('bC'),{short:()=>LIST.open?listChoose():volStep(.2),dbl:()=>volStep(-.2),dblIf:()=>!LIST.open,
+ l1:()=>LIST.open?listPin():hold(),l1lab:()=>S.hold?'LIBRE':'HOLD'});
+window.galetEtat=()=>({st:STY[S.style].n,pos:posOf(S.style)+1,pc:STY[S.style].pc,hold:S.hold,vol:S.vol,list:LIST.open,cur:LIST.open?listLabel(LIST.items[LIST.cur]):'',ins:INS.on,bpm:S.bpm,favs:favs.slice(),locked:locked(),on:S.on,inf:S.inf,lock:S.lockAuto});
+addEventListener('keydown',e=>{if(e.target.tagName=='INPUT'||e.target.tagName=='SELECT'||e.repeat)return;const k=e.key.toLowerCase();wake();const n=performance.now();
+ if(k=='1'||k=='a')KA.tap(n);else if(k=='2'||k=='b')KB.tap(n);else if(k=='3'||k=='c')KC.tap(n);else if(k=='l')LIST.open?listCancel():listOpen();else if(k=='r')listOpen('set');
+ else if(k=='f'&&LIST.open)listPin();else if(k=='h')hold();else if(k=='i')insToggle();else if(k=='-')volStep(-.1)});
 const rim=e=>{const r=peb.getBoundingClientRect(),nx=((e.clientX-r.left)/r.width-.5)*2,ny=((e.clientY-r.top)/r.height-.5)*2;return{d:Math.hypot(nx,ny),a:((Math.atan2(nx,-ny)/(2*Math.PI))+1)%1}};
 peb.addEventListener('pointerdown',e=>{if(e.target.closest('button')||e.target.id=='rond'||!S.on)return;const g=rim(e);
  if(g.d>.72){CA.down={t:performance.now(),a:g.a,moved:false};CA.a=g.a;CA.t=performance.now();if(INS.on){INS.stripA=g.a;INS.stripT=performance.now()}return}
- CA.muteT=setTimeout(()=>{CA.mute=true;banner('SOURDINE')},700)});
+ if(LIST.open)return;CA.muteT=setTimeout(()=>{CA.mute=true;banner('SOURDINE')},700)});
 addEventListener('pointerup',()=>{clearTimeout(CA.muteT);if(CA.mute){CA.mute=false;banner('SON')}const d=CA.down;CA.down=null;CA.a=null;
- if(d&&INS.on){INS.stripA=d.a;INS.stripT=performance.now()}else if(d&&!d.moved&&performance.now()-d.t<250&&!S.hold){const t=qStep(),k=(d.a*8)|0;asUser(()=>leadNote(t,k,.45));taps2.push({deg:k,t});clearTimeout(tapTimer);tapTimer=setTimeout(capture,1500)}});
+ if(LIST.open){}else if(d&&INS.on){INS.stripA=d.a;INS.stripT=performance.now()}else if(d&&!d.moved&&performance.now()-d.t<250&&!S.hold){const t=qStep(),k=(d.a*8)|0;asUser(()=>leadNote(t,k,.45));taps2.push({deg:k,t});clearTimeout(tapTimer);tapTimer=setTimeout(capture,1500)}});
 peb.addEventListener('pointerdown',e=>{return;const r=peb.getBoundingClientRect(),y=(e.clientY-r.top)/r.height,deg=Math.round((1-y)*10)-2,n=ctx.currentTime;
  taps2.push({deg,t:n});leadNote(n+.01,deg,.7);clearTimeout(tapTimer);tapTimer=setTimeout(capture,1500)});
 {const sel=$('demarrage');try{sel.value=localStorage.getItem('galetDemarrage')||'hasard'}catch(e){}sel.onchange=()=>{try{localStorage.setItem('galetDemarrage',sel.value)}catch(e){}}}
 let lp=null;{let px=50,py=50;const sm=()=>{const x=+$('sTx').value,y=+$('sTy').value;simMot=Math.max(simMot,cl((Math.abs(x-px)+Math.abs(y-py))/15));px=x;py=y};$('sTx').oninput=sm;$('sTy').oninput=sm;$('wiggle').onclick=()=>{wake();simMot=.8}}
 
 peb.addEventListener('pointermove',e=>{if(e.target.id=='rond'&&RM.mode)return;if(e.buttons)clearTimeout(CA.muteT);
+ if(LIST.open&&CA.a!=null&&(e.buttons||e.pointerType=='touch')){const g=rim(e);let da=g.a-CA.a;if(da>.5)da-=1;if(da<-.5)da+=1;CA.a=g.a;CA.down&&(CA.down.moved=true);LIST.acc+=da*12;
+  while(Math.abs(LIST.acc)>=1){const d=Math.sign(LIST.acc);LIST.acc-=d;listMove(d);navigator.vibrate?.(6)}return}
  if(INS.on&&CA.a!=null&&(e.buttons||e.pointerType=='touch')){const g=rim(e);if(g.d>.62){INS.stripA=g.a;INS.stripT=performance.now();CA.down&&(CA.down.moved=true)}return}
  if(CA.a!=null&&(e.buttons||e.pointerType=='touch')&&!S.hold){const g=rim(e),n=performance.now();if(g.d>.62){let da=g.a-CA.a;if(da>.5)da-=1;if(da<-.5)da+=1;const dt=Math.max(.008,(n-CA.t)/1000),w=Math.abs(da)/dt;
   if(Math.abs(da)>.004){CA.down&&(CA.down.moved=true);CA.f=cl(CA.f+da*1.5,-1,1);if(w>.6)CA.fast=Math.max(CA.fast,cl(w/2));else CA.slow=Math.max(CA.slow,cl(.4+w));
