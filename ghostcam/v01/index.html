@@ -1,0 +1,2653 @@
+<!DOCTYPE html>
+<html lang="fr">
+<head>
+<meta charset="utf-8">
+<meta name="robots" content="noindex, nofollow">
+<meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover">
+<title>Ghost-cam v0.1</title>
+<style>
+/* VOICE occasion, hushed : un caméscope hanté de 1987, rien autour de l'écran
+   IDEA le viseur MK-VI tel que le firmware v0.1 le dessine (1024×600)
+   PICTURE l'écran du caméscope lui-même, en grand
+   COLOUR noir bande, phosphore gris, vert service #78ff8c, rouge REC #c82323
+   TYPE la police 5×7 du firmware dans l'écran, Courier pour la notice
+   LAYOUT écran plein largeur en haut, notice et journal dessous (deux colonnes au-delà de 900px) */
+:root{color-scheme:dark;--bg:#050605;--ink:#d7ddd6;--dim:#8b958b;--line:#1f2a20;--vert:#78ff8c;--rouge:#ff5a4a;--panel:#0b0f0b}
+*{box-sizing:border-box;min-width:0}
+[hidden]{display:none!important}
+html,body{background:var(--bg)}
+body{margin:0;color:var(--ink);font:15px/1.5 "Courier New",ui-monospace,monospace;overflow-x:clip}
+#box{-webkit-user-select:none;user-select:none}
+#scr{padding-top:max(12px,env(safe-area-inset-top,0px));padding-left:max(2vw,16px,env(safe-area-inset-left,0px));padding-right:max(2vw,16px,env(safe-area-inset-right,0px));display:flex;justify-content:center}
+#box{position:relative;width:min(100%,calc((100svh - 40px) * 1024 / 600));aspect-ratio:1024/600;background:#000;border:2px solid #161816;box-shadow:0 0 60px #000}
+#box canvas{position:absolute;inset:0;width:100%!important;height:100%!important;touch-action:none}
+#start{position:absolute;inset:0;z-index:3;display:flex;flex-direction:column;align-items:center;justify-content:center;gap:12px;padding:16px;background:#000;text-align:center}
+#start h1{margin:0;font-size:clamp(22px,4vw,34px);letter-spacing:.04em;color:#eee;font-weight:700}
+#start p{margin:0;max-width:52ch;color:var(--dim);font-size:14px}
+.row{display:flex;flex-wrap:wrap;gap:10px;justify-content:center}
+button.big{font:inherit;font-size:15px;color:#eee;background:#0d140e;border:2px solid #4b9a5b;padding:12px 16px;cursor:pointer;min-height:44px}
+button.big:hover{background:#142316}
+button.big.alt{border-color:#555}
+label.opt{font-size:14px;color:var(--ink);display:inline-flex;gap:6px;align-items:center;cursor:pointer}
+@media(max-width:700px){#box:has(#start:not([hidden])){aspect-ratio:auto}#start{position:relative;padding:28px 16px}#start p{font-size:13px}}
+#ctl{display:flex;flex-wrap:wrap;gap:8px;justify-content:center;padding:12px max(5vw,16px) 0}
+#ctl button{font:inherit;font-size:14px;color:#ddd;background:#0d120e;border:1px solid #3a4a3c;padding:8px 12px;min-height:40px;cursor:pointer}
+#ctl button:hover{border-color:#4b9a5b}
+#err{color:var(--rouge);font-size:13px;min-height:1em}
+#notice{padding-block:16px 28px;padding-left:max(5vw,16px,env(safe-area-inset-left,0px));padding-right:max(5vw,16px,env(safe-area-inset-right,0px));display:grid;gap:20px;max-width:1240px;margin:0 auto}
+@media(min-width:900px){#notice{grid-template-columns:minmax(0,1.3fr) minmax(0,1fr)}}
+#notice h2{font-size:15px;margin:0 0 8px;color:#eee}
+#notice ul{margin:0;padding-left:18px}
+#notice li{margin:2px 0}
+kbd{border:1px solid #3a443a;padding:0 5px;color:#eee;font:inherit;font-size:13px}
+.panel{background:var(--panel);border:1px solid var(--line);padding:12px 14px}
+#etat{white-space:pre-wrap;color:var(--vert);font-size:13px;line-height:1.45}
+#journal{white-space:pre;color:var(--dim);font-size:13px;overflow-x:auto;margin-top:8px}
+.small{color:var(--dim);font-size:13px}
+</style>
+</head>
+<body>
+<div id="scr"><div id="box">
+  <div id="start">
+    <h1>GHOST-CAM MK-VI</h1>
+    <p>Prototype web du firmware v0.1. La caméra filme la pièce ; en vision fantôme, quelque chose s'y installe selon la lumière, les voix et le silence.</p>
+    <div class="row">
+      <button class="big" id="goCam">Allumer avec la caméra</button>
+      <button class="big alt" id="goFake">Sans caméra (pièce simulée)</button>
+    </div>
+    <div class="row">
+      <label class="opt"><input type="checkbox" id="optMic" checked> micro (casque conseillé)</label>
+      <label class="opt"><input type="checkbox" id="optVite"> visite accélérée ×4</label>
+    </div>
+    <p id="err"></p>
+  </div>
+</div></div>
+<div id="ctl" hidden>
+  <button data-k="g">GHOST</button><button data-k="l" class="fk">Lumière de la pièce</button><button data-k="p" class="fk">Quelqu'un passe</button><button data-k="c">Simuler un cri</button><button data-k="d">Mode service</button><button data-k="r">Nouvelle visite</button>
+</div>
+<section id="notice">
+  <div>
+    <h2>Mode d'emploi</h2>
+    <ul>
+      <li>Au démarrage, la caméra est normale (couleur). Touche <b>GHOST</b> (ou <kbd>G</kbd>) : vision fantôme. Le fantôme n'existe que là.</li>
+      <li>Filtres <b>STD</b>, <b>IR</b>, <b>NEG</b> (<kbd>1</kbd> <kbd>2</kbd> <kbd>3</kbd>), contours <b>EDG</b> (<kbd>4</kbd>). <b>SND</b> coupe le son (<kbd>S</kbd>), <b>MIC</b> le micro (<kbd>M</kbd>).</li>
+      <li>Il part tout de suite de ce que voit la caméra. Éteignez, taisez-vous, ne bougez plus : la jauge EMF et les bips montent avant chaque manifestation. La pleine lumière le chasse.</li>
+      <li>Un cri dans le noir le fait taire un moment. <kbd>C</kbd> simule un cri.</li>
+      <li>Mode service : <kbd>D</kbd>, ou 5 appuis rapides dans le creux entre GHOST et SND. Le cadre des visages s'y affiche (ambre vu, vert vivant).</li>
+      <li>Pièce simulée : <kbd>L</kbd> change la lumière (allumée, pénombre, noir, bougie), <kbd>K</kbd> la caméra qui bouge, <kbd>P</kbd> quelqu'un qui passe. <kbd>R</kbd> nouvelle visite, <kbd>H</kbd> masque cette notice (<kbd>H</kbd> à nouveau pour la retrouver).</li>
+    </ul>
+    <p class="small">Au casque de préférence : la réverbe rejoue le micro en direct, et le micro entend le haut-parleur. Les effets visage demandent la détection MediaPipe (webcam, chargée depuis internet).</p>
+  </div>
+  <div class="panel">
+    <h2>Ce que la caméra perçoit</h2>
+    <div id="etat">éteinte</div>
+    <div id="journal"></div>
+  </div>
+</section>
+
+<script>
+// =====================================================================================================
+// CHEF D'ORCHESTRE — ghostcam/ambiance/chef.js tel quel (parité exacte avec ghost_chef.c).
+// =====================================================================================================
+const CHEF = (function () {
+// CHEF D'ORCHESTRE — scénarisation selon l'ambiance (fil « Scénariser l'expérience selon l'ambiance », 03/12/2026).
+// Conception validée par Tom : https://claude.ai/artifact/FWBcEbeQi5CVBsVqGJMsAs
+//
+// Logique PURE : pas de DOM, pas de p5, pas d'horloge, hasard injecté (rnd() dans [0,1)).
+// Se porte telle quelle en C, comme train-mobile.js → ghost_session.c.
+//
+// Deux étages, appelés à chaque pas (10 à 30 Hz) :
+//   1. ambStep()  : lectures image + son → ambiance nommée, avec hystérésis.
+//   2. chefStep() : ambiance + lectures → tension, phases, bascules, et COMMANDES pour les labos.
+// Le chef ne dessine ni ne joue rien : il renvoie des commandes { alt: 'play'|'stop'|'glitch'|'level', ... }
+// et { snd: 'play'|'stop', ... }, exécutées par la page (ALT.play, SND.play) ou, sur la carte, par fx.c et synth.c.
+//
+// Règles de Tom (03/12) : la lumière est un refuge absolu ; dans une pièce éclairée et joyeuse le fantôme se cache,
+// un éclat dans le noir le vexe ; 9 ambiances ; visite de 5 min ; effets « visage » rares (≤ 1 toutes les 3 min, plutôt en sommet).
+// « Rire » = éclat (son nettement plus fort que la parole habituelle), choix de Tom à 22h38 : SND.sense.rire suit les éclats.
+
+// ---------------------------------------------------------------------------------------------------------------
+// 1. AMBIANCE
+// ---------------------------------------------------------------------------------------------------------------
+const AMB_LIST = ['pleine_lumiere', 'tamise', 'penombre_silence', 'penombre_chuchote', 'penombre_voix',
+                  'rire_penombre', 'enjoue', 'noir', 'vacille'];
+const AK = {
+  LUMA_NOIR: 12, LUMA_PENOMBRE: 123, LUMA_PLEINE: 138, LUMA_SPIKE: 30,   // = seuils du directeur (Annexe A)
+  FLICKER_ON: 2.2,               // ALT.sense.flicker (écart type de la luminance sur 2 s, caméra calme)
+  ECLAT_RECENT_MS: 8000,         // un éclat compte 8 s pour « éclat et pénombre »
+  ENJOUE_ECLATS: 2,              // éclats sur 30 s pour « ambiance enjouée »
+  ANIM_SHARE: 0.55,              // part de voix sur 10 s pour parler d'animation (le volume n'entre pas en compte)
+  VOIX_SHARE: 0.33,              // part de voix sur 10 s pour « pénombre, on parle » (voix normale ; penombre_voix)
+  CHUCH_VOIX_MIN: 0.15, CHUCH_PART: 0.5,  // un peu de parole, dont plus de la moitié chuchotée
+  ENTER_MS: { pleine_lumiere: 0, tamise: 4000, penombre_silence: 4000, penombre_chuchote: 3000, penombre_voix: 3000,
+              rire_penombre: 0, enjoue: 3000, noir: 3000, vacille: 2500 },
+  URGENT: ['pleine_lumiere', 'rire_penombre'],  // s'imposent sans attendre la fin du temps minimal
+  DWELL_MS: 10000,               // une ambiance tient au moins 10 s
+};
+
+function ambInit() {
+  return { t: 0, cur: 'tamise', curSince: 0, cand: 'tamise', candSince: 0, slow: 100, lastEclat: -1e9, eclats: [], snd: null, first: true };
+}
+
+// inp : { dt, img: { luma, darkRatio, flicker }, snd: { voixPart, chuchotePart, fort, masque } | null, eclat (bool, ce pas) }
+function ambRaw(a, inp) {
+  const img = inp.img;
+  const dark = img.luma < AK.LUMA_PENOMBRE;
+  if (img.luma > AK.LUMA_PLEINE || img.luma - a.slow > AK.LUMA_SPIKE) return 'pleine_lumiere';
+  // Pendant nos propres sons, le micro est gelé (masque) : on garde la dernière lecture sonore.
+  const s = a.snd || { voixPart: 0, chuchotePart: 0, fort: false };
+  const eclatRecent = a.t - a.lastEclat < AK.ECLAT_RECENT_MS;
+  if (dark && eclatRecent) return 'rire_penombre';        // l'éclat passe avant la bougie : rare contre décor
+  if (img.flicker > AK.FLICKER_ON) return 'vacille';
+  // Tom (03/12) : sa voix normale animée était lue « forte ». Le volume ne compte plus : seule la quantité de parole.
+  if (!dark && (a.eclats.length >= AK.ENJOUE_ECLATS || s.voixPart > AK.ANIM_SHARE)) return 'enjoue';
+  if (!dark) return 'tamise';
+  if (s.voixPart > AK.CHUCH_VOIX_MIN && s.chuchotePart > AK.CHUCH_PART) return 'penombre_chuchote';
+  if (s.voixPart > AK.VOIX_SHARE) return 'penombre_voix';
+  if (img.luma < AK.LUMA_NOIR) return 'noir';
+  return 'penombre_silence';
+}
+
+// Renvoie l'ambiance courante ; a.changed = [ancienne, nouvelle] au pas où elle change.
+function ambStep(a, inp) {
+  a.t += inp.dt;
+  if (a.first) a.slow = inp.img.luma;   // allumée dans une pièce, pas « on vient d'allumer la lumière »
+  a.slow += (inp.img.luma - a.slow) * (1 - Math.pow(0.97, inp.dt / 100));
+  if (inp.snd && !inp.snd.masque) a.snd = { voixPart: inp.snd.voixPart, chuchotePart: inp.snd.chuchotePart, fort: inp.snd.fort };
+  else if (!inp.snd) a.snd = null;   // micro coupé : on oublie la dernière lecture (sinon « on parle » reste collé ; revue du 04/12)
+  if (inp.eclat) { a.lastEclat = a.t; a.eclats.push(a.t); }
+  while (a.eclats.length && a.t - a.eclats[0] > 30000) a.eclats.shift();
+  const raw = ambRaw(a, inp);
+  // Premier pas : l'ambiance part de ce qu'on voit, sans transition (allumer la cam dans le noir n'est pas « éteindre la lumière »).
+  if (a.first) { a.first = false; a.cur = a.cand = raw; a.curSince = a.candSince = a.t; a.changed = null; return a.cur; }
+  if (raw !== a.cand) { a.cand = raw; a.candSince = a.t; }
+  a.changed = null;
+  const held = a.t - a.candSince >= AK.ENTER_MS[a.cand];
+  const dwellOk = a.t - a.curSince >= AK.DWELL_MS || AK.URGENT.includes(a.cand) || a.cur === 'pleine_lumiere';
+  if (a.cand !== a.cur && held && dwellOk) { a.changed = [a.cur, a.cand]; a.cur = a.cand; a.curSince = a.t; }
+  return a.cur;
+}
+
+// ---------------------------------------------------------------------------------------------------------------
+// 2. CATALOGUES (copiés des fiches des labos ; sur la carte : tables constantes)
+// ---------------------------------------------------------------------------------------------------------------
+// Effets visuels : ghostcam/alterations/INTERFACE.md. need : sombre, immobile, mouvement, personne, visage, tout.
+const CH_FX = [
+  { id: 'retard', fam: 'temps', need: 'mouvement', lvl: 2, ms: 6000 },
+  { id: 'ombre', fam: 'temps', need: 'mouvement', lvl: 2, ms: 6500 },
+  { id: 'mur', fam: 'organique', need: 'immobile', lvl: 2, ms: 7000 },
+  { id: 'gel', fam: 'temps', need: 'mouvement', lvl: 2, ms: 5000 },
+  { id: 'grain', fam: 'organique', need: 'immobile', lvl: 3, ms: 6500 },
+  { id: 'souvenir', fam: 'temps', need: 'tout', lvl: 2, ms: 5000 },
+  { id: 'coulure', fam: 'organique', need: 'sombre', lvl: 3, ms: 6000 },
+  { id: 'fumee', fam: 'organique', need: 'sombre', lvl: 3, ms: 7000 },
+  { id: 'contretemps', fam: 'temps', need: 'mouvement', lvl: 3, ms: 2600 },
+  { id: 'bord', fam: 'lumière', need: 'sombre', lvl: 2, ms: 6000 },
+  { id: 'echange', fam: 'temps', need: 'immobile', lvl: 2, ms: 4500 },
+  { id: 'reflet', fam: 'lumière', need: 'tout', lvl: 1, ms: 4000 },
+  { id: 'passage', fam: 'personne', need: 'tout', lvl: 2, ms: 2600 },
+  { id: 'lentille', fam: 'organique', need: 'tout', lvl: 2, ms: 6000 },
+  { id: 'chaleur', fam: 'organique', need: 'immobile', lvl: 1, ms: 6000 },
+  { id: 'volutes', fam: 'organique', need: 'sombre', lvl: 3, ms: 7000 },
+  { id: 'colonie', fam: 'organique', need: 'sombre', lvl: 3, ms: 8000 },
+  { id: 'filaments', fam: 'organique', need: 'sombre', lvl: 4, ms: 8000 },
+  { id: 'effacement', fam: 'personne', need: 'personne', lvl: 3, ms: 5000 },
+  { id: 'suiveur', fam: 'personne', need: 'personne', lvl: 3, ms: 5000 },
+  { id: 'sillage', fam: 'personne', need: 'personne', lvl: 2, ms: 5000 },
+  // Effets visage : rares (Tom, 03/12), ciblent une personne vivante.
+  { id: 'fonte', fam: 'visage', need: 'visage', lvl: 3, ms: 1500, rare: true },
+  { id: 'grimace', fam: 'visage', need: 'visage', lvl: 3, ms: 1300, rare: true },
+  { id: 'tremble', fam: 'visage', need: 'visage', lvl: 2, ms: 1100, rare: true },
+  { id: 'yeux', fam: 'visage', need: 'visage', lvl: 3, ms: 900, rare: true },
+  { id: 'cri', fam: 'visage', need: 'visage', lvl: 4, ms: 1400, rare: true },
+  { id: 'visage_retard', fam: 'visage', need: 'visage', lvl: 2, ms: 2500, rare: true },
+];
+// Sons : ghostcam/proto-son/README.md. La réverbe en direct n'est pas utilisée : elle rend la ghost cam sourde (masque).
+// need : 'silence' (au moins 3 s sans parole), 'parole' (des mots en mémoire, entendus il y a moins de 60 s),
+//        'eclat' (un éclat en mémoire, il y a moins de 3 min), 'tout'.
+const CH_SND = [
+  { id: 'souffle', lvl: 1, need: 'silence' },
+  { id: 'chuchote', lvl: 2, need: 'silence' },
+  { id: 'echo', lvl: 2, need: 'tout' },       // arme : le prochain son revient 2 à 5 s plus tard
+  { id: 'volee', lvl: 3, need: 'parole' },
+  { id: 'evp', lvl: 3, need: 'parole' },
+  { id: 'rire', lvl: 3, need: 'eclat' },      // l'éclat repris, ralenti et grave
+  { id: 'larsen', lvl: 4, need: 'tout' },
+];
+
+// ---------------------------------------------------------------------------------------------------------------
+// 3. RÉGLAGES DU CHEF
+// ---------------------------------------------------------------------------------------------------------------
+const CH = {
+  // Mise en route : 6 s, le temps que l'ambiance se pose (hystérésis 3 à 4 s). Plus de 40 s d'écoute imposées (Tom, 04/12) :
+  // l'objet est utilisable tout de suite, le micro apprend le bruit de fond en continu, et la phase 0 (aucun fantôme) dure
+  // d'elle-même ~30 s de noir avant les premiers signes.
+  WARM_MS: 6000,
+  VISIT_S: 300,                          // visite de 5 min (Tom, 03/12) : règle la montée de la tension
+  // Montée de base : la phase 4 (0,82) est atteinte en ~4 min de noir.
+  get RISE_PER_S() { return 0.85 / (this.VISIT_S - 60); },
+  FALL_PER_S: 1 / 60,                    // la lumière efface une session en 1 min
+  ENJOUE_FALL_PER_S: 1 / 300,            // ambiance enjouée : la tension retombe doucement
+  STILL_BONUS: 0.3, STILL_FULL_MS: 20000,
+  PHASES: [0.0, 0.10, 0.32, 0.58, 0.82],
+  GAP: [[0, 0], [16000, 30000], [10000, 20000], [7000, 14000], [6000, 11000]],   // visite de 5 min : attentes ×0,7
+  GAIN: [0, 0.55, 0.8, 1.0, 1.15],
+  LVL: [[0, 0], [1, 1], [1, 2], [2, 3], [2, 4]],   // niveaux d'effet permis par phase
+  SND_P: [0, 0.7, 0.5, 0.4, 0.35],                 // part des moments joués au son plutôt qu'à l'image
+  COVER_P: 0.5,                                    // une arrivée d'effet sur deux est couverte par une perte de synchro
+  DECOY: 0.28, DECOY_MS: 4000,
+  RECENT_FX: 5, RECENT_SND: 3,
+  BANISH_DROP: 0.35, BANISH_HOLD_MS: 12000, BANISH_HOLD_VAR: 10000,
+  CLIMAX_T: 0.84,   /* 0,9 avant le 04/12 (choix de Tom) : sommet 8 à 15 s plus tôt ; le vrai frein est la vitesse de montée (RISE_PER_S), pas la phase 4 */ CLIMAX_STILL_MS: 1500, CLIMAX_MS: 9000, CLIMAX_SILENCE_MS: 45000, CLIMAX_DROP: 0.6,
+  CLIMAX_GAP_MS: 240000, CAP_BETWEEN: 0.78,
+  CLIMAX_FX: ['filaments', 'grain', 'fumee', 'volutes'],
+  RARE_GAP_MS: 180000, RARE_P: 0.3, RARE_MIN_PHASE: 3,
+  // Besoins des effets, mêmes seuils que le labo des altérations (ALT.fits)
+  DARK_MIN: 0.25, STILL_MS: 2500, MOVED_MS: 4000, CAM_MOVING: 25, PERSON_MIN: 0.015, ABORT_SPEED: 300,
+  SETTLE_MIN_MS: 200, SETTLE_MAX_MS: 2500, SETTLE_PULL: 0.45,
+  SILENCE_SND_S: 3, PAROLE_MEM_MS: 60000, ECLAT_MEM_MS: 180000,
+  // Bascules
+  BASCULE_GAP_MS: 60000,
+  LIGHTS_OFF_WAIT: [3000, 8000],         // on éteint : rien du tout, puis un premier signe
+  VOICES_STOP_DELAY_MS: 1500,            // les voix se taisent : un effet bref tombe dans le blanc
+  ECLAT_JUMP: 0.15, ECLAT_GAP_MS: 180000,
+  // Cri (Tom, 03/12 : « si les gens ont peur ils crient ») : la peur a réussi. Le fantôme se tait, la tension reste,
+  // et le moment suivant monte d'un niveau.
+  PRE_MS: 2500, PRE_EMF: 0.4,   // l'EMF annonce chaque moment : il monte 2,5 s avant (doc de l'entité, règle 2)
+  CRI_HOLD: [15000, 25000], CRI_GAIN: 1.2, CRI_MUTE_MS: 4000,   // un cri est aussi un éclat : jamais repris
+};
+// Réglages par ambiance (fiche validée par Tom). rise = multiplicateur de montée (null = la tension descend),
+// gap = multiplicateur d'attente, visu/son = permis, climax = sommet permis, sndBias = part sonore ajoutée,
+// fam = familles d'effets favorisées (poids ×2).
+const AMB_CFG = {
+  pleine_lumiere:    { rise: null, gap: 1, visu: false, son: false, climax: false },
+  tamise:            { rise: 0, gap: 1, visu: false, son: true, sonMaxLvl: 1, climax: false },
+  penombre_silence:  { rise: 1, gap: 1, visu: true, son: true, climax: true },
+  penombre_chuchote: { rise: 1.5, gap: 0.8, visu: true, son: true, climax: true, sndBias: 0.2, prefSnd: ['volee', 'chuchote', 'evp'], fam: ['temps'] },
+  penombre_voix:     { rise: 0, reserve: true, gap: 1, visu: false, son: false, climax: false },
+  rire_penombre:     { rise: 1.5, gap: 1, visu: true, son: true, climax: false, prefSnd: ['rire'] },
+  enjoue:            { rise: -1, gap: 1, visu: false, son: false, climax: false },
+  noir:              { rise: 1.2, gap: 1, visu: true, son: true, climax: true, sndBias: 0.3, fam: ['organique'] },
+  vacille:           { rise: 1.5, gap: 0.8, visu: true, son: true, climax: true, fam: ['lumière'], glitchMoment: 0.3 },
+};
+const DARK_AMB = ['penombre_silence', 'penombre_chuchote', 'rire_penombre', 'noir', 'vacille'];
+
+// ---------------------------------------------------------------------------------------------------------------
+// 4. ÉTAT ET PAS
+// ---------------------------------------------------------------------------------------------------------------
+function chefInit(rnd) {
+  return {
+    rnd, t: 0, T: 0, reserve: 0, phase: 0, emf: 0.05, amb: ambInit(),
+    hold: 0, gap: 0, gap0: 0, play: null, decoy: 0, wasDecoy: false,
+    recentFx: [], recentSnd: [], lastClimax: -1e9, climaxes: 0, lastRare: -1e9,
+    lastBascule: -1e9, lastEclatJump: -1e9, pending: null, sinceMove: 1e9, lastVoice: -1e9, lastEclat: -1e9, afterCri: false, lastCri: -1e9,
+    log: [],
+  };
+}
+const chRange = (s, a, b) => a + (b - a) * s.rnd();
+const chPick = (s, arr, w) => {
+  let sum = 0; for (let i = 0; i < arr.length; i++) sum += w(arr[i]);
+  let r = s.rnd() * sum;
+  for (let i = 0; i < arr.length; i++) { r -= w(arr[i]); if (r < 0) return arr[i]; }
+  return arr[arr.length - 1];
+};
+function chPhase(s) {
+  let p = 0;
+  for (let k = 1; k <= 4; k++) if (s.T >= CH.PHASES[k]) p = k;
+  return s.t < CH.WARM_MS ? 0 : p;
+}
+
+// Contexte des besoins, à partir des lectures image (ALT.sense) et son (SND.sense).
+function chContext(s, img, snd, targets) {
+  return {
+    sombre: img.darkRatio >= CH.DARK_MIN,
+    immobile: img.camStill_ms >= CH.STILL_MS,
+    mouvement: s.sinceMove < CH.MOVED_MS,
+    personne: img.sceneMotion > CH.PERSON_MIN,
+    visage: (img.liveFaces || 0) > 0 || (targets || 0) > 0,
+    silence: !snd || snd.silenceS >= CH.SILENCE_SND_S,
+    son: !!snd,     // sans micro, aucun son ne peut sortir (le moteur son en dépend) : les moments passent à l'image (revue du 04/12)
+    parole: s.t - s.lastVoice < CH.PAROLE_MEM_MS,
+    eclat: s.t - s.lastEclat < CH.ECLAT_MEM_MS,
+    settle: img.camStill_ms >= CH.SETTLE_MIN_MS && img.camStill_ms <= CH.SETTLE_MAX_MS && s.sinceMove < CH.SETTLE_MAX_MS + 500,
+  };
+}
+const fxFits = (f, cx) => f.need === 'tout' || cx[f.need];
+const sndFits = (f, cx) => cx.son && (f.need === 'tout' || cx[f.need]);
+
+function chStartFx(s, out, f, gain, ms, climax) {
+  s.play = { id: f.id, need: f.need, left: ms, climax, abort: false };
+  s.recentFx.push(f.id); if (s.recentFx.length > CH.RECENT_FX) s.recentFx.shift();
+  if (f.rare) s.lastRare = s.t;
+  if (s.rnd() < CH.COVER_P) out.push({ alt: 'glitch', id: 'synchro', force: 0.6 + 0.4 * gain });
+  out.push({ alt: 'play', id: f.id, gain, ms, where: f.need === 'visage' ? undefined : (f.need === 'personne' ? 'personne' : 'sombre'),
+             target: f.need === 'visage' ? 'vivant' : undefined });
+  s.log.push([Math.round(s.t / 100) / 10, 'fx', f.id, s.phase, +s.T.toFixed(2), s.amb.cur]);
+}
+function chStartSnd(s, out, f, gain) {
+  s.recentSnd.push(f.id); if (s.recentSnd.length > CH.RECENT_SND) s.recentSnd.shift();
+  out.push({ snd: 'play', id: f.id, gain });
+  s.log.push([Math.round(s.t / 100) / 10, 'son', f.id, s.phase, +s.T.toFixed(2), s.amb.cur]);
+}
+
+// Choisit un effet visuel pour la phase ; null si rien ne convient (on attend, on ne force pas).
+function chPickFx(s, cx, cfg, lvlBand) {
+  const rareOk = s.phase >= CH.RARE_MIN_PHASE && s.t - s.lastRare > CH.RARE_GAP_MS && s.rnd() < CH.RARE_P;
+  const pool = CH_FX.filter(f => f.lvl >= lvlBand[0] && f.lvl <= lvlBand[1] && !s.recentFx.includes(f.id)
+                              && fxFits(f, cx) && (!f.rare || rareOk));
+  if (!pool.length) return null;
+  return chPick(s, pool, f => (cfg.fam && cfg.fam.includes(f.fam) ? 2 : 1) * (f.rare ? 3 : 1));
+}
+function chPickSnd(s, cx, cfg, maxLvl) {
+  const pool = CH_SND.filter(f => f.lvl <= maxLvl && f.lvl >= 1 && f.id !== 'larsen' && !s.recentSnd.includes(f.id) && sndFits(f, cx));
+  if (!pool.length) return null;
+  return chPick(s, pool, f => (cfg.prefSnd && cfg.prefSnd.includes(f.id) ? 3 : 1));
+}
+
+// inp = {
+//   dt,                      // ms depuis le pas précédent (borné 1..100)
+//   img: ALT.sense,          // { luma, darkRatio, contrast, flicker, camSpeed, camStill_ms, sceneMotion, liveFaces }
+//   snd: SND.sense | null,   // { voix, voixPart, chuchotePart, fort, silenceS, masque }  (null si micro absent)
+//   eclat: bool,             // un événement « éclat » est arrivé depuis le pas précédent
+//   cri: bool,               // un événement « cri » (labo son) est arrivé depuis le pas précédent
+//   lost: bool, center: 0..1 // (facultatif) l'effet en cours est sorti du cadre / écart au centre de l'image
+// }
+// Renvoie { cmds: [...], amb, T, phase, emf }.
+function chefStep(s, inp) {
+  const out = [];
+  const dt = inp.dt, img = inp.img, snd = inp.snd;
+  s.t += dt;
+  s.sinceMove = img.camSpeed > CH.CAM_MOVING ? 0 : s.sinceMove + dt;
+  if (snd && !snd.masque && snd.voix) s.lastVoice = s.t;
+  if (inp.eclat) s.lastEclat = s.t;
+  if (inp.cri) s.lastCri = s.t;
+  s.hold = Math.max(0, s.hold - dt);
+
+  const amb = ambStep(s.amb, inp);
+  const cfg = AMB_CFG[amb];
+  const cx = chContext(s, img, snd, inp.targets);
+  const installed = s.t >= CH.WARM_MS;
+
+  // ---- Tension ----
+  if (installed) {
+    if (cfg.rise === null) s.T = Math.max(0, s.T - CH.FALL_PER_S * dt / 1000);
+    else if (cfg.rise < 0) s.T = Math.max(0, s.T - CH.ENJOUE_FALL_PER_S * dt / 1000);
+    else {
+      const still = Math.min(1, img.camStill_ms / CH.STILL_FULL_MS);
+      const inc = CH.RISE_PER_S * (1 + CH.STILL_BONUS * still) * dt / 1000;
+      // Silence prolongé : la tension monte plus vite (×1,5 après 30 s).
+      const silenceBoost = amb === 'penombre_silence' && snd && snd.silenceS > 30 ? 1.5 : 1;
+      if (cfg.reserve) s.reserve = Math.min(0.3, s.reserve + inc);     // on parle dans le noir : en réserve
+      else {
+        // Entre deux sommets la tension plafonne sous la dernière phase : sinon la peur devient une routine.
+        const cap = s.t - s.lastClimax > CH.CLIMAX_GAP_MS ? 1 : CH.CAP_BETWEEN;
+        s.T = Math.min(Math.max(cap, s.T), s.T + inc * cfg.rise * silenceBoost);
+      }
+    }
+  }
+
+  // ---- La lumière bannit (règle inchangée) ----
+  if (amb === 'pleine_lumiere' && (s.play || s.decoy > 0)) {
+    if (s.play) out.push({ alt: 'stop', fast: true });
+    out.push({ snd: 'stop' });
+    s.play = null; s.decoy = 0; s.pending = null;
+    s.T = Math.max(0, s.T - CH.BANISH_DROP);
+    s.hold = CH.BANISH_HOLD_MS + CH.BANISH_HOLD_VAR * s.rnd();
+    s.gap = s.hold;
+    out.push({ ev: 'banish' });
+    s.log.push([Math.round(s.t / 100) / 10, 'bannissement']);
+  }
+  // Ambiance où le fantôme se cache (on parle, joie éclairée) : l'effet en cours s'efface.
+  if (s.play && !cfg.visu && amb !== 'pleine_lumiere' && !s.play.abort) {
+    s.play.abort = true; s.play.left = Math.min(s.play.left, 350); out.push({ alt: 'stop' });
+  }
+
+  // ---- Bascules : changement d'ambiance confirmé ----
+  const ch = s.amb.changed;
+  if (ch && installed) {
+    const [from, to] = ch;
+    const free = s.t - s.lastBascule > CH.BASCULE_GAP_MS;
+    if (to === 'rire_penombre' && s.t - s.lastEclatJump > CH.ECLAT_GAP_MS && s.t - s.lastCri > CH.CRI_MUTE_MS) {
+      // Un éclat dans le noir : il se vexe. Saut de tension, image gelée, l'éclat revient déformé.
+      s.lastEclatJump = s.t; s.lastBascule = s.t;
+      s.T = Math.min(CH.CAP_BETWEEN, s.T + CH.ECLAT_JUMP);
+      out.push({ alt: 'glitch', id: 'gel', force: 1 });
+      s.pending = { at: s.t + chRange(s, 1500, 3500), kind: 'snd', id: 'rire' };
+      s.log.push([Math.round(s.t / 100) / 10, 'bascule', 'eclat']);
+    } else if (free && (from === 'pleine_lumiere' || from === 'tamise' || from === 'enjoue') && DARK_AMB.includes(to)) {
+      // On éteint : rien du tout pendant 3 à 8 s, puis un premier signe très faible.
+      s.lastBascule = s.t;
+      s.hold = Math.max(s.hold, chRange(s, CH.LIGHTS_OFF_WAIT[0], CH.LIGHTS_OFF_WAIT[1]));
+      s.pending = { at: s.t + s.hold, kind: 'sign' };
+      s.log.push([Math.round(s.t / 100) / 10, 'bascule', 'extinction']);
+    } else if (from === 'penombre_voix' && DARK_AMB.includes(to)) {
+      // Les voix se taisent : la tension mise en réserve revient d'un coup, un effet bref tombe dans le blanc.
+      s.T = Math.min(CH.CAP_BETWEEN, s.T + s.reserve); s.reserve = 0;
+      if (free && s.phase >= 1) { s.lastBascule = s.t; s.pending = { at: s.t + CH.VOICES_STOP_DELAY_MS, kind: 'brief' }; }
+      s.log.push([Math.round(s.t / 100) / 10, 'bascule', 'silence apres voix']);
+    } else if (free && s.phase >= 1 && (from === 'rire_penombre' || from === 'enjoue') && to !== 'pleine_lumiere') {
+      // L'éclat est retombé : un seul contretemps pour dire qu'il n'est pas parti.
+      s.lastBascule = s.t;
+      s.pending = { at: s.t + 1000, kind: 'contretemps' };
+      s.log.push([Math.round(s.t / 100) / 10, 'bascule', 'apres eclat']);
+    }
+  }
+
+  // ---- Cri dans le noir : la peur a réussi ----
+  // Il se tait (aucune reprise d'éclat juste après), la tension reste, le moment suivant sera plus fort.
+  if (inp.cri && installed && amb !== 'pleine_lumiere' && amb !== 'tamise' && amb !== 'enjoue' && s.phase >= 1) {
+    s.pending = null; s.afterCri = true;
+    s.hold = Math.max(s.hold, chRange(s, CH.CRI_HOLD[0], CH.CRI_HOLD[1]));
+    s.log.push([Math.round(s.t / 100) / 10, 'cri']);
+  }
+
+  // ---- Effet en cours ----
+  if (s.play) {
+    s.play.left -= dt;
+    // On s'efface si la caméra bouge vite pendant un effet qui demande l'immobilité, ou si l'effet sort du cadre.
+    if (!s.play.abort && !s.play.climax && ((s.play.need === 'immobile' && img.camSpeed > CH.ABORT_SPEED) || inp.lost)) {
+      s.play.abort = true; s.play.left = Math.min(s.play.left, 350); out.push({ alt: 'stop' });
+    }
+    if (s.play.left <= 0) {
+      if (s.play.climax) { s.hold = CH.CLIMAX_SILENCE_MS; s.T = Math.max(0, s.T - CH.CLIMAX_DROP); }
+      s.play = null; s.gap = 0;
+    }
+  }
+  if (s.decoy > 0) s.decoy = Math.max(0, s.decoy - dt);
+
+  s.phase = chPhase(s);
+  // Annonce : un moment approche (attente presque finie, rien ne bloque) → l'EMF monte avant qu'on voie.
+  const near = !s.play && s.decoy <= 0 && s.phase > 0 && DARK_AMB.includes(amb) && installed && s.hold <= 0 && !s.pending && s.gap > 0 && s.gap < CH.PRE_MS;
+  const pre = near ? CH.PRE_EMF * (1 - s.gap / CH.PRE_MS) : 0;
+  // Après un cri, il se tait : bips muets pendant le silence.
+  const hush = s.afterCri && s.hold > 0;
+  const tgt = hush ? 0.02 : 0.04 + (s.phase ? s.T * 0.42 : 0) + (s.play ? 0.12 + 0.1 * s.phase : 0) + (s.decoy > 0 ? 0.3 : 0) + pre;
+  const emfMax = s.play && s.play.climax ? 0.95 : (s.decoy > 0 || pre > 0 ? 0.72 : 0.58);
+  s.emf += (Math.min(emfMax, tgt) - s.emf) * (1 - Math.pow(0.96, dt / 33.3));
+  out.push({ alt: 'level', value: +(0.2 + 0.8 * s.T).toFixed(3) });
+
+  // ---- Moment programmé par une bascule ----
+  if (s.pending && s.t >= s.pending.at && !s.play && cfg.rise !== null) {
+    const p = s.pending; s.pending = null;
+    if (p.kind === 'snd') {
+      const f = CH_SND.find(x => x.id === p.id);
+      if (f && sndFits(f, cx)) chStartSnd(s, out, f, CH.GAIN[Math.max(1, s.phase)]);
+    } else if (p.kind === 'sign') {
+      if (s.rnd() < 0.6 && cfg.son && cx.son) chStartSnd(s, out, CH_SND[0], 0.5);   // souffle
+      else out.push({ alt: 'glitch', id: 'tete', force: 0.5 });
+      s.log.push([Math.round(s.t / 100) / 10, 'signe']);
+    } else if (p.kind === 'brief' && cfg.visu) {
+      const f = chPickFx(s, cx, cfg, [1, Math.min(2, Math.max(1, s.phase))]);
+      if (f) chStartFx(s, out, f, CH.GAIN[Math.max(1, s.phase)], Math.min(f.ms, 2600), false);
+    } else if (p.kind === 'contretemps' && cfg.visu) {
+      const f = CH_FX.find(x => x.id === 'contretemps');
+      if (fxFits(f, cx)) chStartFx(s, out, f, 1, f.ms, false);
+      else out.push({ alt: 'glitch', id: 'synchro', force: 1 });
+    }
+    return { cmds: out, amb, T: s.T, phase: s.phase, emf: s.emf };
+  }
+
+  // ---- Moments du crescendo ----
+  const allowed = DARK_AMB.includes(amb) && installed;
+  if (!s.play && s.decoy <= 0 && s.phase > 0 && allowed && s.hold <= 0 && !s.pending) {
+    if (s.gap <= 0) { s.gap = chRange(s, CH.GAP[s.phase][0], CH.GAP[s.phase][1]) * cfg.gap; s.gap0 = s.gap; }
+    s.gap -= dt;
+    // L'arrêt du visiteur (il vient de cesser de balayer) est LE moment : on y raccourcit l'attente.
+    if (cx.settle && s.gap < s.gap0 * CH.SETTLE_PULL) s.gap = 0;
+
+    const climaxSet = CH_FX.filter(f => CH.CLIMAX_FX.includes(f.id) && !s.recentFx.includes(f.id) && fxFits(f, cx));
+    const climaxOk = cfg.climax && climaxSet.length && s.phase === 4 && s.T >= CH.CLIMAX_T
+                     && img.camStill_ms >= CH.CLIMAX_STILL_MS && s.t - s.lastClimax > CH.CLIMAX_GAP_MS;
+    if (climaxOk) {
+      // Sommet : l'effet le plus lourd, révélé par un glitch, et le faux Larsen.
+      const f = climaxSet[Math.floor(s.rnd() * climaxSet.length)];
+      s.lastClimax = s.t; s.climaxes++;
+      chStartFx(s, out, f, 1.4, CH.CLIMAX_MS, true);
+      out.push({ alt: 'glitch', id: 'revele', force: 1.5, delay: 3500 });
+      out.push({ snd: 'play', id: 'larsen', gain: 0.8, delay: 2000 });
+      s.log.push([Math.round(s.t / 100) / 10, 'sommet', f.id]);
+    } else if (s.gap <= 0) {
+      s.gap = 0;
+      if (!s.wasDecoy && s.rnd() < CH.DECOY) {
+        // Leurre : l'EMF monte pour rien, un petit défaut d'image.
+        s.wasDecoy = true; s.decoy = CH.DECOY_MS;
+        out.push({ alt: 'glitch', id: s.rnd() < 0.5 ? 'tete' : 'dropout', force: 0.5 });
+        s.log.push([Math.round(s.t / 100) / 10, 'leurre']);
+      } else {
+        s.wasDecoy = false;
+        // Après un cri, le moment suivant monte d'un niveau et un peu plus fort.
+        const gain = CH.GAIN[s.phase] * (s.afterCri ? CH.CRI_GAIN : 1);
+        const band = s.afterCri ? [CH.LVL[s.phase][0], Math.min(4, CH.LVL[s.phase][1] + 1)] : CH.LVL[s.phase];
+        if (cfg.glitchMoment && s.rnd() < cfg.glitchMoment) {
+          out.push({ alt: 'glitch', id: s.phase >= 3 ? 'saut' : 'pli', force: gain });
+          s.log.push([Math.round(s.t / 100) / 10, 'glitch']);
+          s.gap = chRange(s, CH.GAP[s.phase][0], CH.GAP[s.phase][1]) * cfg.gap;
+        } else {
+          const wantSnd = cfg.son && s.rnd() < CH.SND_P[s.phase] + (cfg.sndBias || 0);
+          const fs = wantSnd ? chPickSnd(s, cx, cfg, Math.min(4, band[1])) : null;
+          const fv = !fs && cfg.visu ? chPickFx(s, cx, cfg, band) : null;
+          if (fs || fv) s.afterCri = false;
+          if (fs) chStartSnd(s, out, fs, gain);
+          else if (fv) {
+            chStartFx(s, out, fv, gain, fv.ms, false);
+            // En phase 3–4, un son accompagne parfois l'image (une fois sur trois).
+            if (s.phase >= 3 && s.rnd() < 0.33) { const f2 = chPickSnd(s, cx, cfg, 3); if (f2) chStartSnd(s, out, f2, gain * 0.8); }
+          } else s.gap = 3000;   // pas d'effet juste : on attend, on ne force pas
+          if (fs) s.gap = chRange(s, CH.GAP[s.phase][0], CH.GAP[s.phase][1]) * cfg.gap;  // un son ne bloque pas l'image
+        }
+      }
+    }
+  }
+  return { cmds: out, amb, T: s.T, phase: s.phase, emf: s.emf };
+}
+
+if (typeof module !== 'undefined') module.exports = { AMB_LIST, AK, AMB_CFG, CH, CH_FX, CH_SND, ambInit, ambStep, chefInit, chefStep };
+
+return { chefInit, chefStep, CH, AMB_LIST };
+})();
+</script>
+<script>
+// =====================================================================================================
+// MOTEUR SON — repris du labo son (ghostcam/proto-son/ghost-son-labo.html) : AudioWorklet, analyse du micro,
+// six effets, masquage et limiteur. Seule interface : SONLAB.SND (window.SND du labo).
+// =====================================================================================================
+const SONLAB = (function () {
+const MOTEUR_SRC = String.raw`
+const TAU = Math.PI * 2;
+const SR = sampleRate;
+
+// Biquad RBJ (Audio EQ Cookbook), forme transposée II : 5 multiplications par échantillon.
+class Biquad {
+  constructor() { this.b0 = 1; this.b1 = 0; this.b2 = 0; this.a1 = 0; this.a2 = 0; this.z1 = 0; this.z2 = 0; }
+  set(type, f, q) {
+    const w = TAU * Math.min(f, SR * 0.45) / SR, c = Math.cos(w), s = Math.sin(w), al = s / (2 * q);
+    let b0, b1, b2;
+    if (type === 'lp') { b0 = (1 - c) / 2; b1 = 1 - c; b2 = (1 - c) / 2; }
+    else if (type === 'hp') { b0 = (1 + c) / 2; b1 = -(1 + c); b2 = (1 + c) / 2; }
+    else { b0 = al; b1 = 0; b2 = -al; } // passe-bande, 0 dB au sommet
+    const a0 = 1 + al;
+    this.b0 = b0 / a0; this.b1 = b1 / a0; this.b2 = b2 / a0; this.a1 = -2 * c / a0; this.a2 = (1 - al) / a0;
+    return this;
+  }
+  run(x) { const y = this.b0 * x + this.z1; this.z1 = this.b1 * x - this.a1 * y + this.z2; this.z2 = this.b2 * x - this.a2 * y; return y; }
+}
+
+// Réverbe type Freeverb réduite : 4 filtres en peigne amortis + 2 passe-tout + pré-délai 40 ms.
+// Mémoire à 16 kHz : ~2 300 échantillons, soit 4,6 Ko en int16. Le pré-délai éloigne le son direct :
+// on n'entend pas « sa voix dans le casque » mais la pièce qui répond.
+class Reverbe {
+  constructor() {
+    const k = SR / 44100;
+    this.combs = [1116, 1188, 1277, 1356].map(d => ({ buf: new Float32Array(Math.max(8, Math.round(d * k))), i: 0, lp: 0 }));
+    this.aps = [556, 441].map(d => ({ buf: new Float32Array(Math.max(8, Math.round(d * k))), i: 0 }));
+    this.pre = new Float32Array(Math.round(0.04 * SR)); this.pi = 0;
+    this.taille = 0.75; this.amorti = 0.35;
+  }
+  run(x) {
+    const xin = this.pre[this.pi]; this.pre[this.pi] = x; this.pi = (this.pi + 1) % this.pre.length;
+    let y = 0;
+    for (const c of this.combs) {
+      const o = c.buf[c.i];
+      c.lp = o * (1 - this.amorti) + c.lp * this.amorti;
+      c.buf[c.i] = xin * 0.2 + c.lp * this.taille;
+      c.i = (c.i + 1) % c.buf.length; y += o;
+    }
+    for (const a of this.aps) { const b = a.buf[a.i]; const o = b - y; a.buf[a.i] = y + b * 0.5; a.i = (a.i + 1) % a.buf.length; y = o; }
+    return y * 0.4;
+  }
+}
+
+// Vocodeur à 4 bandes : garde le rythme et les formants d'une voix enregistrée,
+// mais remplace la vibration des cordes vocales par du souffle. Résultat : un chuchotement
+// qui a la cadence de la personne. ~12 biquads par échantillon, raisonnable sur P4.
+class Vocodeur {
+  constructor(melange) {
+    this.bandes = [450, 1000, 2100, 4200].filter(f => f < SR * 0.45).map(f => ({ an: new Biquad().set('bp', f, 2.5), sy: new Biquad().set('bp', f, 2.5), env: 0 }));
+    this.k = Math.exp(-1 / (0.012 * SR)); this.hp = new Biquad().set('hp', 1500, 0.7); this.melange = melange;
+  }
+  run(x) {
+    let y = 0;
+    for (const b of this.bandes) { const v = Math.abs(b.an.run(x)); b.env = v + (b.env - v) * this.k; y += b.sy.run(Math.random() * 2 - 1) * b.env; }
+    return y * 4 + this.hp.run(x) * this.melange;
+  }
+}
+
+// Lecteur d'un souvenir (tampon normalisé à crête 1). Vitesse < 1 = plus lent et plus grave,
+// comme une bande qui traîne ; wob = pleurage. Interpolation linéaire.
+class Lecteur {
+  constructor(o) {
+    Object.assign(this, { buf: null, vitesse: 1, inverse: false, gain: 1, att: 0.02, rel: 0.08, sale: 0, envoi: 0, wob: 0, wobHz: 0.7,
+      attente: 0, filtres: [], voc: null, nom: '', boucle: false, maxS: 0 }, o);
+    this.pos = 0; this.t = 0; this.fini = false; this.len = this.buf.length; this.annonce = false;
+  }
+  next() {
+    if (this.fini) return 0; // le lecteur n'est retiré qu'en fin de bloc : ne plus lire hors du tampon
+    if (this.attente > 0) { this.attente--; return 0; }
+    const i = this.pos | 0, fr = this.pos - i, L = this.len;
+    let a, b;
+    if (this.inverse) { a = this.buf[L - 1 - i]; b = this.buf[Math.max(0, L - 2 - i)]; }
+    else { a = this.buf[i]; b = this.buf[Math.min(L - 1, i + 1)]; }
+    let x = a + (b - a) * fr;
+    if (this.voc) x = this.voc.run(x);
+    for (const f of this.filtres) x = f.run(x);
+    if (this.sale > 0) x = Math.tanh(x * this.sale) / Math.tanh(this.sale);
+    const tS = this.t / SR;
+    let reste = (L - 1 - this.pos) / (this.vitesse * SR);
+    if (this.boucle) reste = Infinity;
+    if (this.maxS > 0) reste = Math.min(reste, this.maxS - tS);
+    const e = Math.max(0, Math.min(1, tS / this.att, reste / this.rel));
+    this.t++;
+    this.pos += this.vitesse * (1 + this.wob * Math.sin(TAU * this.wobHz * tS));
+    if (this.pos >= L - 1) { if (this.boucle) this.pos = 0; else this.fini = true; }
+    if (reste <= 0) this.fini = true;
+    return x * this.gain * e;
+  }
+}
+
+// Son de synthèse : fn(tS) donne l'échantillon.
+class Synthe {
+  constructor(o) { Object.assign(this, { fn: null, duree: 1, gain: 1, envoi: 0, nom: '', attente: 0 }, o); this.t = 0; this.fini = false; this.annonce = false; }
+  next() {
+    if (this.fini) return 0; // le lecteur n'est retiré qu'en fin de bloc : ne plus lire hors du tampon
+    if (this.attente > 0) { this.attente--; return 0; }
+    const tS = this.t++ / SR;
+    if (tS >= this.duree) { this.fini = true; return 0; }
+    return this.fn(tS) * this.gain;
+  }
+}
+
+const RING_S = 8;          // secondes de micro gardées en continu (256 Ko en int16 sur la carte)
+const TRAME_S = 0.016;     // trame d'analyse : 256 échantillons à 16 kHz, un bloc I2S
+const MAX = { segments: 8, syllabes: 12, rires: 4 };
+const VOIS_N = Math.round(0.032 * SR); // fenêtre de voisement : 32 ms, assez pour une hauteur de 80 Hz
+const dB = v => 20 * Math.log10(Math.max(v, 1e-7));
+
+// Voisement (repris du fil scénarisation) : autocorrélation normalisée, hauteur 80 à 400 Hz.
+// Proche de 1 = cordes vocales qui vibrent ; un chuchotement ou un souffle reste bas.
+// Hauteur (Hz) de la bande voix, 150 à 1 000 Hz, ou 0 si pas assez périodique. Sert au cri :
+// un cri monte au-dessus de ~300 Hz, la parole d'un adulte reste en dessous.
+function hauteur(buf) {
+  const lo = Math.floor(SR / 1000), hi = Math.floor(SR / 150), n = buf.length - hi;
+  let e0 = 0; for (let i = 0; i < n; i++) e0 += buf[i] * buf[i];
+  if (e0 < 1e-9) return 0;
+  let best = 0, bl = 0;
+  for (let lag = lo; lag <= hi; lag++) {
+    let c = 0, e1 = 0;
+    for (let i = 0; i < n; i++) { c += buf[i] * buf[i + lag]; e1 += buf[i + lag] * buf[i + lag]; }
+    const r = c / Math.sqrt(e0 * e1 + 1e-12); if (r > best) { best = r; bl = lag; }
+  }
+  return best > 0.5 ? SR / bl : 0;
+}
+function voisement(buf) {
+  const lo = Math.floor(SR / 400), hi = Math.floor(SR / 80), n = buf.length - hi;
+  let e0 = 0; for (let i = 0; i < n; i++) e0 += buf[i] * buf[i];
+  if (e0 < 1e-9) return 0;
+  let best = 0;
+  for (let lag = lo; lag <= hi; lag += 2) {
+    let c = 0, e1 = 0;
+    for (let i = 0; i < n; i++) { c += buf[i] * buf[i + lag]; e1 += buf[i + lag] * buf[i + lag]; }
+    const r = c / Math.sqrt(e0 * e1 + 1e-12); if (r > best) best = r;
+  }
+  return best;
+}
+const MAXS = { segments: 3, syllabes: 0.4, rires: 3.2 };
+
+class Moteur extends AudioWorkletProcessor {
+  constructor() {
+    super();
+    this.R = {
+      seuil: 3.2, seuilAbs: 0.004, attaque: 1.9, masque: 1, fuite: 0, fuiteGain: 0.4, plafond: 0.3, volume: 0.8, auto: 0,
+      echoMin: 2, echoMax: 5, echoVitesse: 0.92, echoSale: 2.5, echoVol: 0.5, echoChance: 0.35,
+      silenceS: 10, silMode: 2, silVol: 0.15,
+      voleeInv: 0, voleeVitesse: 0.92, voleeRep: 3, voleeVol: 0.5, voleeDuree: 1,
+      revMontee: 40, revEnvoi: 0.5, revTaille: 0.93,
+      larPlafond: 0.08, larMontee: 1.6, larTenue: 0.7,
+      rireDelai: 60, rireVitesse: 0.7, rireVol: 0.5, eclatDb: 8, rireSource: 0, criDb: 12, criHz: 0,
+    };
+    this.ring = new Float32Array(Math.round(RING_S * SR));
+    this.n = 0;
+    this.hpIn = new Biquad().set('hp', 90, 0.7);
+    // 3 bandes pour la lecture d'ambiance : graves (pas, portes), voix, aigus (sifflements, vaisselle)
+    this.bG = new Biquad().set('lp', 250, 0.7); this.bV = new Biquad().set('bp', 1000, 0.6); this.bA = new Biquad().set('hp', 3000, 0.7);
+    this.eG = 0; this.eV = 0; this.eA = 0;
+    this.TRAME = Math.round(TRAME_S * SR); this.acc = 0; this.cnt = 0;
+    this.plancher = 0.002; this.lent = 0; this.actif = false; this.dernFort = -1e12; this.segDebut = 0;
+    this.dernAttaque = -1e12; this.attaques = []; this.attNiv = []; this.attCreux = []; this.attPic = []; this.creux = 0; this.pendSyl = []; this.pendRire = null; this.dernRire = -1e12;
+    this.voisBuf = new Float32Array(VOIS_N); this.ringV = new Float32Array(VOIS_N); this.accV = 0; this.histPicV = []; this.vHp = new Biquad().set('hp', 300, 0.7); this.vLp = new Biquad().set('lp', 3000, 0.7); this.histVois = []; this.histParole = []; this.histChu = []; this.voisPart = 0; this.chuPart = 0;
+    this.refCnt = 0; this.dernCri = -1e12; this.refParole = Infinity; this.eclat = null; this.dernEclat = -1e12;
+    this.silN = 0; this.silProchain = this.R.silenceS; this.actMoy = 0; this.voixMoy = 0;
+    this.masqueJusque = 0; this.sortEnv = 0; this.fuitePrec = 0; this.lim = 0;
+    this.limRel = Math.exp(-1 / (0.1 * SR)); this.sortRel = Math.exp(-1 / (0.05 * SR));
+    this.souv = { segments: [], syllabes: [], rires: [] };
+    this.lecteurs = []; this.rev = new Reverbe(); this.envoiLive = 0; this.envoiCible = 0; this.revEtat = null;
+    this.prog = []; this.dern = {}; this.events = []; this.trames = []; this.postCnt = 0;
+    this.echoArme = false; this.rireArme = false; this.rms = 0; this.niveauSortie = 0;
+    this.port.onmessage = e => this.msg(e.data);
+  }
+
+  msg(m) {
+    if (m.cmd === 'set') { this.R[m.k] = m.v; if (m.k === 'silenceS') this.silProchain = Math.max(this.silN / SR, 0) + m.v; }
+    else if (m.cmd === 'fx') this.declencher(m.nom, m.o || {});
+    else if (m.cmd === 'stop') this.toutArreter();
+    else if (m.cmd === 'masque') this.masqueJusque = Math.max(this.masqueJusque, this.n + Math.round(m.ms / 1000 * SR));
+    else if (m.cmd === 'pasUnRire') {
+      // Retire le dernier rire et annule sa reprise programmée.
+      const r = this.souv.rires.pop(); this.prog = this.prog.filter(p => !(p.nom === 'rire' && p.o.rire === r));
+      this.evt('pas-un-rire', { retire: !!r });
+    }
+    else if (m.cmd === 'marquerRire') { const r = this.stocker('rires', this.n - 2 * SR, this.n); if (r) this.evt('rire', { manuel: true, duree: r.duree }); }
+  }
+
+  evt(type, d) { this.events.push(Object.assign({ type, t: this.n / SR }, d || {})); }
+
+  // Copie [a, b) du ring dans un souvenir, normalisé à crête 1. Refusé si trop ancien ou muet.
+  stocker(nom, a, b) {
+    a = Math.round(Math.max(a, b - MAXS[nom] * SR, this.n - this.ring.length + 1, 0)); b = Math.round(b);
+    if (b - a < 0.05 * SR) return null;
+    const buf = new Float32Array(b - a); let crete = 0;
+    for (let i = 0; i < buf.length; i++) { const v = this.ring[(a + i) % this.ring.length]; buf[i] = v; crete = Math.max(crete, Math.abs(v)); }
+    if (crete < 1e-4) return null;
+    for (let i = 0; i < buf.length; i++) buf[i] /= crete;
+    const s = { buf, crete, quand: this.n / SR, duree: buf.length / SR };
+    const l = this.souv[nom]; l.push(s); if (l.length > MAX[nom]) l.shift();
+    return s;
+  }
+
+  programmer(dansS, nom, o) { this.prog.push({ a: this.n + Math.round(dansS * SR), nom, o: o || {} }); }
+
+  ajouter(p) { this.lecteurs.push(p); }
+
+  // ----------------------------------------------------------------- effets
+  declencher(nom, o) {
+    const R = this.R, S = this.souv, g = o.gain != null ? o.gain : 1, ms = o.ms || 0;
+    const non = raison => this.evt('impossible', { nom, raison });
+    this.dern[nom] = this.n;
+    if (nom === 'echo') {
+      // Sans souvenir précis : on arme, et le prochain son revient. Avec maintenant:true, on rejoue le dernier.
+      if (!o.seg && !o.maintenant) { this.echoArme = true; this.evt('arme', { nom }); return; }
+      const seg = o.seg || S.segments[S.segments.length - 1]; if (!seg) return non('aucun son en mémoire');
+      this.ajouter(new Lecteur({ nom, buf: seg.buf, vitesse: R.echoVitesse, wob: 0.012, sale: R.echoSale, gain: R.echoVol * seg.crete * g, envoi: 0.25,
+        filtres: [new Biquad().set('hp', 320, 0.7), new Biquad().set('lp', 2600, 0.7)], attente: Math.round((o.attente || 0) * SR), maxS: ms / 1000 }));
+    } else if (nom === 'souffle') {
+      // Respiration de la pièce : inspiration 1,8 s, courte apnée, expiration 3 s. Bruit grave, presque sous le seuil.
+      const lp = new Biquad().set('lp', 520, 0.7), bp = new Biquad().set('bp', 1100, 0.9);
+      const env = t => t < 1.8 ? Math.pow(Math.sin(Math.PI / 2 * t / 1.8), 2) : t < 2.3 ? 1 : Math.pow(Math.max(0, 1 - (t - 2.3) / 3), 1.6);
+      this.ajouter(new Synthe({ nom, duree: ms ? ms / 1000 : 5.4, envoi: 0.45, gain: R.silVol * g,
+        fn: t => { const e = env(t), x = Math.random() * 2 - 1; return (lp.run(x) * 0.8 + bp.run(x) * 0.5 * e) * e; } }));
+    } else if (nom === 'chuchote') {
+      // Un son entendu plus tôt (pas le dernier : la personne doit avoir oublié), vocodé en souffle.
+      const l = S.segments; if (!l.length) return non('aucun son en mémoire');
+      const seg = l.length > 1 ? l[Math.floor(Math.random() * (l.length - 1))] : l[0];
+      this.ajouter(new Lecteur({ nom, buf: seg.buf, vitesse: 0.86, voc: new Vocodeur(0.15), gain: R.silVol * 4 * seg.crete * g, envoi: 0.6, att: 0.3, rel: 0.6,
+        filtres: [new Biquad().set('lp', 5000, 0.7)], maxS: ms / 1000 }));
+    } else if (nom === 'silence') {
+      const mode = R.silMode === 2 ? (this.silAlt = !this.silAlt) ? 1 : 0 : R.silMode;
+      this.declencher(mode === 1 && S.segments.length ? 'chuchote' : 'souffle', o);
+    } else if (nom === 'volee') {
+      // 03/12 soir, Tom : une syllabe à l'envers, on ne comprend pas ce qui se passe. Maintenant : tes derniers
+      // mots (la fin de ta dernière phrase, ~1 s), rejoués à l'endroit, puis répétés en chuchotement qui s'éloigne.
+      // On doit reconnaître sa propre voix et ses propres mots : c'est ça qui inquiète.
+      const l = S.segments; if (!l.length) return non('aucune phrase en mémoire');
+      const seg = l[l.length - 1], b = seg.buf;
+      let fin = b.length - 1; while (fin > 0 && Math.abs(b[fin]) < 0.12) fin--; // fin du dernier mot, hors traîne de silence
+      const deb = Math.max(0, fin - Math.round(R.voleeDuree * SR));
+      const mots = b.slice(deb, Math.min(b.length, fin + Math.round(0.08 * SR)));
+      const inv = o.inverse != null ? o.inverse : R.voleeInv >= 0.5;
+      const gain = R.voleeVol * seg.crete * g;
+      this.ajouter(new Lecteur({ nom, buf: mots, inverse: inv, vitesse: R.voleeVitesse, wob: 0.008, gain, envoi: 0.3, att: 0.04, rel: 0.12,
+        filtres: [new Biquad().set('hp', 200, 0.7)] }));
+      const pas = mots.length / (R.voleeVitesse * SR) + 0.5;
+      for (let k = 1; k < Math.round(R.voleeRep); k++)
+        this.ajouter(new Lecteur({ nom, buf: mots, inverse: inv, vitesse: R.voleeVitesse * 0.96, voc: new Vocodeur(0.25), gain: gain * 2.2 * Math.pow(0.55, k), envoi: 0.55,
+          attente: Math.round(k * pas * SR), att: 0.05, rel: 0.2 }));
+    } else if (nom === 'reverbe') {
+      if (this.revEtat && !o.forcer) { this.revEtat = null; this.envoiCible = 0; this.evt('effet-fin', { nom }); return; }
+      this.revEtat = { t0: this.n, montee: o.montee || R.revMontee, fin: ms ? this.n + ms / 1000 * SR : 0, g };
+      this.evt('effet-debut', { nom });
+    } else if (nom === 'larsen') {
+      const f = o.freq || this.noteDeLaPiece();
+      const plaf = R.larPlafond * g, montee = R.larMontee, duree = ms ? ms / 1000 : montee + R.larTenue;
+      const a0 = 0.002, tau = montee / Math.log(Math.max(plaf / a0, 1.01));
+      let p1 = 0, p2 = 0, p3 = 0;
+      // Un vrai Larsen grandit de façon exponentielle jusqu'à saturer : on garde la forme, on fixe le plafond.
+      this.ajouter(new Synthe({ nom, duree, envoi: 0.12, fn: t => {
+        const a = Math.min(plaf, a0 * Math.exp(t / tau));
+        const ff = f * (1 + 0.012 * t / duree + 0.003 * Math.sin(TAU * 5.5 * t));
+        p1 = (p1 + ff / SR) % 1; p2 = (p2 + ff * 2.003 / SR) % 1; p3 = (p3 + ff * 1.004 / SR) % 1;
+        const s = Math.tanh((Math.sin(TAU * p1) + 0.25 * Math.sin(TAU * p2) + 0.4 * Math.sin(TAU * p3)) * (0.5 + a / plaf));
+        return s * a * Math.min(1, (duree - t) / 0.012);
+      } }));
+      this.evt('larsen-note', { freq: Math.round(f) });
+    } else if (nom === 'rire') {
+      const l = S.rires;
+      if (!l.length) { if (o.maintenant) return non('aucun rire en mémoire'); this.rireArme = true; this.evt('arme', { nom }); return; }
+      const r = o.rire || l[l.length - 1];
+      this.ajouter(new Lecteur({ nom, buf: r.buf, inverse: !!o.inverse, vitesse: R.rireVitesse, wob: 0.006, gain: R.rireVol * r.crete * g, envoi: 0.5,
+        filtres: [new Biquad().set('lp', 3000, 0.7)], maxS: ms / 1000 }));
+    } else if (nom === 'evp') {
+      // EVP du prototype (CLAUDE.md §8.3) : 3,5 s de la pièce à l'envers, passe-bande 800 Hz Q 1,5, gain 0,28, en boucle.
+      const L = Math.round(3.5 * SR); const a = this.n - L;
+      if (a < 0) return non('moins de 3,5 s écoutées');
+      const buf = new Float32Array(L); let c = 1e-4;
+      for (let i = 0; i < L; i++) { buf[i] = this.ring[(a + i) % this.ring.length]; c = Math.max(c, Math.abs(buf[i])); }
+      for (let i = 0; i < L; i++) buf[i] /= c;
+      this.lecteurs = this.lecteurs.filter(p => p.nom !== 'evp'); // jamais deux boucles superposées
+      this.ajouter(new Lecteur({ nom, buf, inverse: true, boucle: true, maxS: ms ? ms / 1000 : 7, gain: 0.28 * 3 * g, filtres: [new Biquad().set('bp', 800, 1.5)], rel: 0.4 }));
+    }
+  }
+
+  // La note où la pièce « sonne » le plus ces 1,5 dernières secondes (Goertzel, 28 fréquences).
+  // Repli 1 250 Hz si la pièce est muette. Coût ponctuel ~0,7 M opérations, hors boucle vidéo.
+  noteDeLaPiece() {
+    const L = Math.min(Math.round(1.5 * SR), this.n), a = this.n - L; let best = 1250, bestP = 0;
+    if (L < SR * 0.3) return best;
+    for (let k = 0; k < 28; k++) {
+      const f = 400 * Math.pow(2400 / 400, k / 27); if (f > SR * 0.45) break;
+      const co = 2 * Math.cos(TAU * f / SR); let s1 = 0, s2 = 0;
+      for (let i = 0; i < L; i++) { const s0 = this.ring[(a + i) % this.ring.length] + co * s1 - s2; s2 = s1; s1 = s0; }
+      const p = s1 * s1 + s2 * s2 - co * s1 * s2;
+      if (p > bestP) { bestP = p; best = f; }
+    }
+    return best;
+  }
+
+  toutArreter() { this.lecteurs = []; this.prog = []; this.revEtat = null; this.envoiCible = 0; this.echoArme = false; this.rireArme = false; this.evt('stop'); }
+
+  // ------------------------------------------------------ décisions automatiques
+  surSonFin(seg) {
+    const R = this.R;
+    if (this.echoArme) { this.echoArme = false; this.programmer(R.echoMin + Math.random() * Math.max(0, R.echoMax - R.echoMin), 'echo', { seg }); return; }
+    if (R.auto && Math.random() < R.echoChance && this.n - (this.dern.echo || -1e12) > 12 * SR)
+      { this.dern.echo = this.n; this.programmer(R.echoMin + Math.random() * Math.max(0, R.echoMax - R.echoMin), 'echo', { seg }); }
+  }
+  surSilence() {
+    const R = this.R; if (!R.auto) return;
+    if (this.souv.segments.length && Math.random() < 0.4 && this.n - (this.dern.volee || -1e12) > 30 * SR) this.declencher('volee', {});
+    else this.declencher('silence', {});
+  }
+  surRire(r) {
+    if (this.rireArme || this.R.auto) { this.rireArme = false; this.programmer(this.R.rireDelai, 'rire', { rire: r, maintenant: true }); }
+  }
+
+  // ------------------------------------------------------ analyse par trame de 16 ms
+  trame(rms, rmsV) {
+    const R = this.R, n = this.n, masque = n < this.masqueJusque;
+    this.rms = rms;
+    // Plancher de bruit : descend vite, remonte de ~10 %/s. Gelé pendant nos propres sons.
+    if (!masque) { if (rms < this.plancher) this.plancher += (rms - this.plancher) * 0.25; else this.plancher *= 1.0015; this.plancher = Math.max(this.plancher, 0.0004); }
+    const seuil = Math.max(R.seuilAbs, this.plancher * R.seuil);
+    const fort = !masque && rms > seuil;
+    if (fort) this.dernFort = n;
+    const actif = !masque && (n - this.dernFort) < 0.25 * SR;
+    if (actif && !this.actif) { this.segDebut = n - Math.round(0.15 * SR); this.evt('son-debut'); }
+    if (!actif && this.actif && !masque) {
+      const d = (n - this.segDebut) / SR;
+      if (d >= 0.3) { const s = this.stocker('segments', this.segDebut, n); if (s) { this.evt('son-fin', { duree: +d.toFixed(2) }); this.surSonFin(s); } }
+    } // un son coupé par le masque est jeté : il contient probablement notre propre sortie
+    this.actif = actif;
+    // Voisement et parole entendue : seulement sur les trames actives (coût nul dans le silence).
+    // Essai réel du 03/12, 21h13 : sur le signal complet, les chuchotements sortaient voisés à 30–60 %.
+    // Correctifs du fil scénarisation : bande voix seulement, seules les trames à plus de 12 dB du fond votent, NCCF > 0,6.
+    if (actif && !this.eclat) { this.histParole.push([n, dB(rms)]); } // la référence = parole ordinaire, sans les éclats
+    if (actif) { this.histPicV.push([n, rmsV]); }
+    while (this.histPicV.length && n - this.histPicV[0][0] > 3 * SR) this.histPicV.shift();
+    if (actif && rms > this.plancher * 4) {
+      for (let i = 0; i < VOIS_N; i++) this.voisBuf[i] = this.ringV[(n + i) % VOIS_N];
+      this.histVois.push([n, voisement(this.voisBuf) > 0.6 ? 1 : 0]);
+    }
+    while (this.histVois.length && n - this.histVois[0][0] > 3 * SR) this.histVois.shift();
+    while (this.histParole.length && n - this.histParole[0][0] > 20 * SR) this.histParole.shift();
+    this.voisPart = this.histVois.length > 10 ? this.histVois.reduce((a, h) => a + h[1], 0) / this.histVois.length : 0;
+    // Chuchotement, mesures réelles de Tom (03/12, 21h23) : chuchotement voisé à 38–56 % et bande voix à +17–23 dB
+    // du fond ; parole à 68–93 % et +32–60 dB. Donc : voisement < 62 % ET pic de bande voix < fond + 32 dB (×40).
+    const picV = this.histPicV.reduce((a, h) => Math.max(a, h[1]), 0);
+    this.chuchote = actif && this.histVois.length > 10 && this.voisPart < 0.62 && picV < this.plancher * 40;
+    this.histChu.push([n, actif ? 1 : 0, this.chuchote ? 1 : 0]);
+    while (this.histChu.length && n - this.histChu[0][0] > 6 * SR) this.histChu.shift();
+    const nv = this.histChu.reduce((a, h) => a + h[1], 0);
+    this.chuPart = nv ? this.histChu.reduce((a, h) => a + h[2], 0) / nv : 0;
+    // Attaques (débuts de syllabe) : le niveau saute au-dessus de sa moyenne lente.
+    let attaque = false;
+    if (fort && rms > this.lent * R.attaque && n - this.dernAttaque > 0.11 * SR) {
+      attaque = true; this.dernAttaque = n; this.attaques.push(n); this.attNiv.push(rms); this.attCreux.push(this.creux); this.attPic.push(rms); this.creux = rms;
+      this.pendSyl.push({ a: n - Math.round(0.03 * SR), b: n + Math.round(0.27 * SR) });
+      if (this.pendRire) this.pendRire.b = Math.min(this.pendRire.a + MAXS.rires * SR, n + 0.5 * SR);
+      else this.detecterRire();
+    }
+    this.lent += (rms - this.lent) * 0.15;
+    this.creux = Math.min(this.creux, rms);
+    if (this.attPic.length) { const k = this.attPic.length - 1; this.attPic[k] = Math.max(this.attPic[k], rms); }
+    while (this.pendSyl.length && this.pendSyl[0].b <= n) { const p = this.pendSyl.shift(); if (this.stocker('syllabes', p.a, p.b)) this.evt('syllabe'); }
+    if (this.pendRire && this.pendRire.b <= n) {
+      const p = this.pendRire; this.pendRire = null;
+      if (R.rireSource >= 0.5) { const r = this.stocker('rires', p.a, p.b); if (r) { this.evt('rire', { duree: +r.duree.toFixed(2) }); this.surRire(r); } }
+      else this.evt('rire-rythme'); // détecteur de rire gardé pour info, il ne déclenche plus rien
+    }
+    // Éclats forts (03/12 soir) : le rire n'était pas reconnu de façon fiable sur la vraie voix de Tom. On capte
+    // à la place tout éclat nettement plus fort que la parole habituelle (rire, cri, exclamation) : facile à mesurer.
+    if (++this.refCnt >= 8) { this.refCnt = 0;
+      const av = this.histParole.filter(h => n - h[0] > 2 * SR).map(h => h[1]).sort((a, b) => a - b);
+      this.refParole = av.length >= Math.round(1 / TRAME_S) ? av[Math.floor(av.length * 0.8)] : Infinity; } // pas d'éclat avant 1 s de parole entendue : il faut une référence
+    if (!this.eclat) {
+      if (actif && dB(rms) > this.refParole + R.eclatDb && n - this.dernEclat > 4 * SR) this.eclat = { a: n - Math.round(0.25 * SR), fort: n, nTF: 0, nH: 0, nAigu: 0, cri: false };
+    } else {
+      if (actif && dB(rms) > this.refParole - 6) this.eclat.fort = n;
+      // Cri (03/12, remarque de Tom : « un cri c'est bien autre chose ») : très fort par rapport à SA parole
+      // ordinaire (+12 dB au-dessus de son 80e centile), voisé et tenu (au moins 0,3 s cumulées). Pas de seuil
+      // absolu : la voix animée de Tom monte déjà à +60 dB du fond. criHz (0 = coupé) exige en plus une voix aiguë.
+      // Non vérifié sur un vrai cri.
+      const e = this.eclat;
+      if (actif && dB(rms) > this.refParole + R.criDb) {
+        e.nTF++;
+        for (let i = 0; i < VOIS_N; i++) this.voisBuf[i] = this.ringV[(n + i) % VOIS_N];
+        const f = hauteur(this.voisBuf); if (f > 0) { e.nH++; if (!R.criHz || f > R.criHz) e.nAigu++; }
+      }
+      if (!e.cri && e.nTF * TRAME_S >= 0.3 && e.nH >= 5 && e.nAigu >= e.nH * 0.5) { e.cri = true; this.dernCri = n; this.evt('cri'); }
+      if (masque || n - this.eclat.fort > 0.35 * SR || n - this.eclat.a > 3 * SR) {
+        const e = this.eclat; this.eclat = null; this.dernEclat = n;
+        if (!masque && R.rireSource < 0.5) { const r = this.stocker('rires', e.a, Math.min(n, e.fort + 0.2 * SR)); if (r) { this.evt('eclat', { duree: +r.duree.toFixed(2) }); this.surRire(r); } }
+      }
+    }
+    // Silence : compte en secondes, gelé pendant nos sons, relancé à chaque son.
+    if (actif) { this.silN = 0; this.silProchain = R.silenceS; }
+    else if (!masque) this.silN += this.TRAME;
+    if (this.silN / SR >= this.silProchain) { this.evt('silence', { duree: Math.round(this.silN / SR) }); this.silProchain += R.silenceS * 1.5; this.surSilence(); }
+    // Moyennes sur ~10 s pour la lecture d'ambiance
+    const k = this.TRAME / (10 * SR);
+    this.actMoy += ((actif ? 1 : 0) - this.actMoy) * k;
+    const voixPresente = actif && this.eV > 0.6 * (this.eG + this.eA);
+    this.voixMoy += ((voixPresente ? 1 : 0) - this.voixMoy) * k;
+    this.voixPresente = voixPresente;
+    while (this.attaques.length && n - this.attaques[0] >= 10 * SR) { this.attaques.shift(); this.attNiv.shift(); this.attCreux.shift(); this.attPic.shift(); }
+    // Programme
+    for (const p of this.prog.splice(0)) { if (p.a <= n) this.declencher(p.nom, p.o); else this.prog.push(p); }
+    // Réverbe : monte linéairement jusqu'au réglage, puis tient
+    if (this.revEtat) {
+      const e = this.revEtat, p = Math.min(1, (n - e.t0) / (e.montee * SR));
+      this.envoiCible = p * R.revEnvoi * e.g; this.rev.taille = 0.7 + p * (R.revTaille - 0.7); this.revP = p;
+      if (e.fin && n >= e.fin) { this.revEtat = null; this.envoiCible = 0; this.evt('effet-fin', { nom: 'reverbe' }); }
+    } else this.revP = 0;
+    this.envoiLive += (this.envoiCible - this.envoiLive) * 0.02; // ~0,8 s de lissage
+    // Trace pour l'affichage
+    this.trames.push(rms, (actif ? 1 : 0) | (masque ? 2 : 0) | (attaque ? 4 : 0));
+    if (++this.postCnt >= 4) this.poster(seuil, masque);
+  }
+
+  detecterRire() {
+    // Un rire, c'est au moins 5 rafales fortes (> bruit de fond + 14 dB), presque régulières (120 à 350 ms,
+    // écart type < 25 %) : la parole est irrégulière, le « ha-ha-ha » est presque un métronome.
+    // Après l'essai réel de Tom (03/12 soir, des bouts de phrase passaient pour des rires), on exige aussi :
+    //  - un creux entre deux « ha » (< 25 % du plus faible des deux pics) : les syllabes d'une phrase s'enchaînent ;
+    //  - des rafales de volume égal (écart type ≤ 4 dB) et voisées (≥ 40 % de trames voisées sur 3 s) ;
+    //  - des rafales au moins 6 dB au-dessus de la parole entendue AVANT (80e centile sur 20 s, hors 2 dernières s,
+    //    au moins 1 s de parole ; sinon on ne conclut pas : mieux vaut rater un rire que d'en inventer).
+    // Les quatre dernières règles viennent du fil scénarisation. Chaque refus après un rythme réussi est
+    // journalisé, pour régler au banc.
+    const n = this.n, idx = [];
+    this.attaques.forEach((t, i) => { if (n - t < 1.8 * SR && this.attNiv[i] > this.plancher * 5) idx.push(i); });
+    if (idx.length < 5 || n - this.dernRire < 4 * SR) return;
+    const o = idx.map(i => this.attaques[i]);
+    const iv = []; for (let i = 1; i < o.length; i++) iv.push((o[i] - o[i - 1]) / SR);
+    const m = iv.reduce((a, b) => a + b, 0) / iv.length;
+    const sd = Math.sqrt(iv.reduce((a, b) => a + (b - m) * (b - m), 0) / iv.length);
+    if (!(iv.every(v => v >= 0.12 && v <= 0.35) && sd / m < 0.25)) return;
+    const refus = raison => { this.dernRire = n - 2 * SR; this.evt('rire-refuse', { raison }); };
+    for (let j = 1; j < idx.length; j++) {
+      const i = idx[j];
+      if (idx[j - 1] !== i - 1) return refus('attaque faible au milieu');
+      if (this.attCreux[i] > 0.25 * Math.min(this.attPic[i - 1], this.attPic[i])) return refus('pas de creux entre les rafales');
+    }
+    // Volume de chaque rafale = son pic (la trame d'attaque n'est que le début de la montée).
+    const am = idx.map(i => dB(this.attPic[i])), mA = am.reduce((a, b) => a + b, 0) / am.length;
+    const sdA = Math.sqrt(am.reduce((a, b) => a + (b - mA) * (b - mA), 0) / am.length);
+    if (sdA > 4) return refus('rafales inégales (' + sdA.toFixed(1) + ' dB)');
+    if (this.voisPart < 0.4) return refus('peu voisé (' + Math.round(this.voisPart * 100) + ' %)');
+    const avant = this.histParole.filter(h => n - h[0] > 2 * SR).map(h => h[1]).sort((a, b) => a - b);
+    if (avant.length < Math.round(1 / TRAME_S)) return refus('pas assez de parole entendue avant');
+    const ecart = mA - avant[Math.floor(avant.length * 0.8)];
+    if (ecart < 6) return refus('pas plus fort que la parole (+' + ecart.toFixed(1) + ' dB)');
+    this.dernRire = n; this.pendRire = { a: o[0] - 0.1 * SR, b: n + 0.5 * SR };
+  }
+
+  poster(seuil, masque) {
+    this.postCnt = 0;
+    const tr = Float32Array.from(this.trames); this.trames = [];
+    this.port.postMessage({
+      t: 'etat', temps: this.n / SR, sr: SR, niveau: this.rms, plancher: this.plancher, seuil, actif: this.actif, masque,
+      voix: !!this.voixPresente, refParole: this.refParole, chuchote: !!this.chuchote, chuPart: this.chuPart, voisPart: this.voisPart, bandes: { graves: this.eG, voix: this.eV, aigus: this.eA },
+      silenceS: this.silN / SR, sortie: this.niveauSortie, actMoy: this.actMoy, voixMoy: this.voixMoy, attaques10s: this.attaques.length,
+      stocks: { segments: this.souv.segments.length, syllabes: this.souv.syllabes.length, rires: this.souv.rires.length },
+      enCours: [...new Set(this.lecteurs.filter(p => !(p.attente > 0)).map(p => p.nom))].concat(this.revEtat ? ['reverbe'] : []),
+      revP: this.revP, echoArme: this.echoArme, rireArme: this.rireArme,
+      prog: this.prog.map(p => ({ nom: p.nom, dans: (p.a - this.n) / SR })).concat(this.lecteurs.filter(p => p.attente > 0).map(p => ({ nom: p.nom, dans: p.attente / SR }))),
+      events: this.events.splice(0), trames: tr,
+    }, [tr.buffer]);
+  }
+
+  // ------------------------------------------------------ boucle échantillon
+  process(inputs, outputs) {
+    const inp = inputs[0] && inputs[0][0], out = outputs[0], N = out[0].length, R = this.R;
+    for (let k = 0; k < N; k++) {
+      // Ce que le micro entend : la pièce, plus (si simulé) notre propre haut-parleur.
+      const mic = (inp ? inp[k] : 0) + (R.fuite ? R.fuiteGain * this.fuitePrec : 0);
+      const x = this.hpIn.run(mic);
+      this.ring[this.n % this.ring.length] = x;
+      // Bande voix 300–3000 Hz pour le voisement : le ronflement secteur et les graves périodiques n'y passent pas.
+      const xv = this.vLp.run(this.vHp.run(x)); this.ringV[this.n % VOIS_N] = xv; this.accV += xv * xv;
+      const g = this.bG.run(x), v = this.bV.run(x), a = this.bA.run(x);
+      this.eG += (g * g - this.eG) * 0.002; this.eV += (v * v - this.eV) * 0.002; this.eA += (a * a - this.eA) * 0.002;
+      this.acc += x * x;
+      if (++this.cnt >= this.TRAME) { this.trame(Math.sqrt(this.acc / this.cnt), Math.sqrt(this.accV / this.cnt)); this.acc = 0; this.accV = 0; this.cnt = 0; }
+      let y = 0, s = x * this.envoiLive;
+      for (const p of this.lecteurs) {
+        const val = p.next(); y += val; s += val * p.envoi;
+        if (!p.annonce && !(p.attente > 0)) { p.annonce = true; this.evt('effet-debut', { nom: p.nom }); }
+      }
+      y += this.rev.run(s);
+      // Limiteur crête toujours actif : attaque instantanée, relâche 100 ms. Le plafond est la seule
+      // garantie contre un emballement (fuite, réverbe, Larsen) : ne jamais le retirer au portage.
+      const ay = Math.abs(y); this.lim = Math.max(ay, this.lim * this.limRel);
+      if (this.lim > R.plafond) y *= R.plafond / this.lim;
+      this.fuitePrec = y;
+      this.sortEnv = Math.max(Math.abs(y), this.sortEnv * this.sortRel);
+      if (R.masque && this.sortEnv > 0.003) this.masqueJusque = this.n + Math.round(0.15 * SR);
+      const o = y * R.volume;
+      for (let c = 0; c < out.length; c++) out[c][k] = o;
+      this.n++;
+    }
+    this.niveauSortie = this.sortEnv;
+    if (this.lecteurs.some(p => p.fini)) {
+      for (const p of this.lecteurs) if (p.fini) this.evt('effet-fin', { nom: p.nom });
+      this.lecteurs = this.lecteurs.filter(p => !p.fini);
+    }
+    return true;
+  }
+}
+registerProcessor('moteur-son', Moteur);
+`;
+
+// =====================================================================
+// LABO : interface, affichage p5, notes
+// =====================================================================
+const FX = [
+  { id: 'echo', n: 'ÉCHO DÉCALÉ', d: "Arme l'écho : ton prochain son revient 2 à 5 s plus tard, ralenti, sali, qui traîne. En mode hanté : au hasard après un son.",
+    p: [['echoMin', 'délai min (s)', 0.5, 8, 0.1, 2], ['echoMax', 'délai max (s)', 1, 10, 0.1, 5], ['echoVitesse', 'vitesse', 0.6, 1.1, 0.01, 0.92],
+        ['echoSale', 'saleté', 0, 8, 0.1, 2.5], ['echoVol', 'volume (× original)', 0, 1.5, 0.05, 0.5], ['echoChance', 'chance (hanté)', 0, 1, 0.05, 0.35]] },
+  { id: 'silence', n: 'LA PIÈCE RESPIRE', d: "Après un silence, la pièce respire (souffle) ou chuchote un son entendu plus tôt, vocodé en souffle. La touche le joue tout de suite.",
+    p: [['silenceS', 'silence avant (s)', 3, 60, 1, 10], ['silMode', 'souffle·chuchote·alterner', 0, 2, 1, 2], ['silVol', 'volume', 0, 1, 0.05, 0.15]] },
+  { id: 'volee', n: 'VOIX VOLÉE', d: "Tes derniers mots (la fin de ta dernière phrase) reviennent avec ta voix, un peu ralentis, puis sont répétés en chuchotement qui s'éloigne.",
+    p: [['voleeDuree', 'durée volée (s)', 0.4, 2.5, 0.1, 1], ['voleeInv', "à l'envers", 0, 1, 1, 0], ['voleeVitesse', 'vitesse', 0.5, 1.1, 0.01, 0.92], ['voleeRep', 'répétitions', 1, 4, 1, 3], ['voleeVol', 'volume (× original)', 0, 1.5, 0.05, 0.5]] },
+  { id: 'reverbe', n: 'RÉVERBE QUI GRANDIT', d: "Bascule. La pièce sonne de plus en plus grande autour de ta voix, en direct. Pendant ce temps, l'écoute est masquée (c'est notre propre son).",
+    p: [['revMontee', 'montée (s)', 5, 120, 1, 40], ['revEnvoi', 'quantité max', 0, 1, 0.05, 0.5], ['revTaille', 'taille max', 0.7, 0.97, 0.005, 0.93]] },
+  { id: 'larsen', n: 'FAUX LARSEN', d: "Sifflement synthétisé sur la note où la pièce sonne le plus, qui enfle jusqu'au plafond puis coupe net. Pour une apparition.",
+    p: [['larPlafond', 'plafond', 0.02, 0.5, 0.01, 0.08], ['larMontee', 'montée (s)', 0.3, 4, 0.1, 1.6], ['larTenue', 'tenue (s)', 0, 3, 0.1, 0.7]] },
+  { id: 'rire', n: 'ÉCLATS REPRIS', d: "Tout éclat nettement plus fort que ta parole (rire, cri, exclamation) est capté, et revient une minute plus tard, ralenti et grave. La touche rejoue le dernier tout de suite, ou arme s'il n'y en a pas.",
+    p: [['rireDelai', 'délai (s)', 5, 120, 1, 60], ['rireVitesse', 'vitesse', 0.4, 1, 0.01, 0.7], ['rireVol', 'volume (× original)', 0, 1.5, 0.05, 0.5],
+        ['eclatDb', 'éclat : dB au-dessus de ta parole', 2, 15, 0.5, 8], ['criDb', 'cri : dB au-dessus de ta parole', 4, 20, 0.5, 12], ['criHz', 'cri : hauteur min (Hz, 0 = sans)', 0, 600, 10, 0], ['rireSource', 'source : éclats · rires (ancien)', 0, 1, 1, 0]] },
+];
+const GLOBAL = [['seuil', 'seuil activité (× bruit)', 1.5, 8, 0.1, 3.2], ['attaque', 'seuil syllabe', 1.2, 4, 0.05, 1.9], ['seuilAbs', 'niveau min', 0.001, 0.05, 0.001, 0.004],
+  ['plafond', 'limiteur', 0.05, 1, 0.01, 0.3], ['volume', 'volume casque', 0, 1.5, 0.05, 0.8], ['fuiteGain', 'fuite HP→micro', 0, 1, 0.05, 0.4]];
+const BASC = [['auto', 'A mode hanté', 0], ['masque', 'K masque', 1], ['fuite', 'F fuite simulée', 0]];
+
+const ST = { i: 0, ctx: null, node: null, etat: null, histo: [], journal: [], notes: {}, R: {}, hz: 0, auditeurs: {}, dernRireT: -1e9, rires: [], dernCriT: -1e9, cris: [], enCoursFlash: {} };
+
+const HISTO_N = 500; // 8 s de trames de 16 ms
+for (const f of FX) for (const p of f.p) ST.R[p[0]] = p[5];
+for (const p of GLOBAL) ST.R[p[0]] = p[5];
+for (const b of BASC) ST.R[b[0]] = b[2];
+
+function envoyer(m) { if (ST.node) ST.node.port.postMessage(m); }
+function regler(k, v) { ST.R[k] = v; envoyer({ cmd: 'set', k, v }); majPanneau(); }
+function fx(nom, o) { envoyer({ cmd: 'fx', nom, o: o || {} }); }
+function jouerSel(i) {
+  ST.i = i;
+  const id = FX[i].id;
+  fx(id === 'rire' ? 'rire' : id, id === 'silence' ? {} : {});
+  majPanneau();
+}
+function majPanneau() {}
+// ------------------------------------------------------------ démarrage audio
+// Le moteur tourne en AudioWorklet. Ouvert en file:// , Chrome refuse un module venu d'un blob :
+// on essaie alors une URL data:, puis en dernier recours un ScriptProcessor qui exécute
+// exactement le même code dans la page (un peu plus de latence, même comportement).
+async function chargerMoteur(ctx, url) {
+  const data = 'data:application/javascript;base64,' + btoa(unescape(encodeURIComponent(MOTEUR_SRC)));
+  for (const u of [url, data]) {
+    try { await ctx.audioWorklet.addModule(u); return new AudioWorkletNode(ctx, 'moteur-son', { numberOfInputs: 1, numberOfOutputs: 1, outputChannelCount: [2] }); }
+    catch (e) { console.warn('worklet refusé (' + u.slice(0, 5) + ') : ' + e.message); }
+  }
+  const portNoeud = { onmessage: null, postMessage: m => proc.port.onmessage && proc.port.onmessage({ data: m }) };
+  class AWP { constructor() { this.port = { onmessage: null, postMessage: m => setTimeout(() => portNoeud.onmessage && portNoeud.onmessage({ data: m })) }; } }
+  let Classe = null;
+  new Function('sampleRate', 'AudioWorkletProcessor', 'registerProcessor', MOTEUR_SRC)(ctx.sampleRate, AWP, (n, C) => { Classe = C; });
+  const proc = new Classe();
+  const sp = ctx.createScriptProcessor(512, 1, 2);
+  sp.onaudioprocess = e => proc.process([[e.inputBuffer.getChannelData(0)]], [[e.outputBuffer.getChannelData(0), e.outputBuffer.getChannelData(1)]]);
+  ST.repli = true;
+  return { port: portNoeud, entree: sp, connect: d => sp.connect(d) };
+}
+
+async function demarrer() {
+  ST.erreur = '';
+  try {
+    const flux = await navigator.mediaDevices.getUserMedia({ audio: { echoCancellation: false, noiseSuppression: false, autoGainControl: false, channelCount: 1 } });
+    ST.flux = flux;
+    const url = URL.createObjectURL(new Blob([MOTEUR_SRC], { type: 'application/javascript' }));
+    // 16 kHz comme le micro de la carte. Firefox refuse de brancher un micro sur un contexte à une autre
+    // fréquence que la sienne : repli sur la fréquence native, le moteur s'adapte (tout est en secondes).
+    for (const sr of [16000, 0]) {
+      try {
+        const ctx = sr ? new AudioContext({ sampleRate: sr }) : new AudioContext();
+        const node = await chargerMoteur(ctx, url);
+        ctx.createMediaStreamSource(flux).connect(node.entree || node);
+        node.connect(ctx.destination);
+        await ctx.resume();
+        ST.ctx = ctx; ST.node = node; ST.hz = ctx.sampleRate; break;
+      } catch (e) { if (!sr) throw e; }
+    }
+    ST.node.port.onmessage = e => recevoir(e.data);
+    for (const k in ST.R) envoyer({ cmd: 'set', k, v: ST.R[k] });
+  } catch (e) { ST.erreur = e.message || e.name || String(e); }
+}
+
+function recevoir(m) {
+  if (m.t !== 'etat') return;
+  ST.etat = m;
+  for (let i = 0; i < m.trames.length; i += 2) ST.histo.push([m.trames[i], m.trames[i + 1]]);
+  if (ST.histo.length > HISTO_N) ST.histo.splice(0, ST.histo.length - HISTO_N);
+  for (const ev of m.events) {
+    if (ev.type === 'cri') { ST.dernCriT = m.temps; ST.cris.push(m.temps); ST.cris = ST.cris.filter(x => m.temps - x < 30); }
+    if (ev.type === 'eclat' || (ev.type === 'rire' && (ST.R.rireSource >= 0.5 || ev.manuel))) { ST.dernRireT = m.temps; ST.rires.push(m.temps); }
+    if (ev.type === 'effet-debut') ST.enCoursFlash[ev.nom] = m.temps;
+    if (!['son-debut', 'syllabe', 'rire-rythme'].includes(ev.type) && !(ev.type === 'rire-refuse' && ST.R.rireSource < 0.5)) ST.journal.unshift(m.temps.toFixed(1) + 's  ' + libelle(ev));
+    (ST.auditeurs[ev.type] || []).forEach(cb => { try { cb(ev); } catch (e) { console.error(e); } });
+    (ST.auditeurs['*'] || []).forEach(cb => { try { cb(ev); } catch (e) {} });
+  }
+  ST.journal.length = Math.min(ST.journal.length, 7);
+  majSense();
+}
+function libelle(ev) {
+  const N = { echo: 'écho', souffle: 'souffle', chuchote: 'chuchote', volee: 'voix volée', reverbe: 'réverbe', larsen: 'larsen', rire: 'rire repris', evp: 'evp' };
+  switch (ev.type) {
+    case 'son-fin': return 'son capté (' + ev.duree + ' s)';
+    case 'rire': return ev.manuel ? 'rire marqué à la main' : 'RIRE détecté (' + ev.duree + ' s)';
+    case 'silence': return 'silence ' + ev.duree + ' s';
+    case 'arme': return N[ev.nom] + ' armé';
+    case 'effet-debut': return '▶ ' + N[ev.nom];
+    case 'effet-fin': return '■ ' + N[ev.nom];
+    case 'impossible': return N[ev.nom] + ' impossible : ' + ev.raison;
+    case 'larsen-note': return 'note de la pièce ' + ev.freq + ' Hz';
+    case 'stop': return 'tout arrêté';
+    case 'cri': return 'CRI';
+    case 'eclat': return 'ÉCLAT capté (' + ev.duree + ' s)';
+    case 'rire-refuse': return 'rire refusé : ' + ev.raison;
+    case 'pas-un-rire': return ev.retire ? 'faux rire retiré' : 'aucun rire à retirer';
+    default: return ev.type;
+  }
+}
+
+// Lecture d'ambiance sonore. Noms alignés sur le fil scénarisation.
+function ambianceSon(e) {
+  if (!e) return 'inconnue';
+  if (e.temps - ST.dernCriT < 3) return 'cri';
+  if (e.temps - ST.dernRireT < 20) return 'rire';
+  if (e.silenceS > 4) return 'silence';
+  if (e.actMoy > 0.45 || e.attaques10s > 25) return 'animee';
+  if (e.chuPart > 0.5 && e.voixMoy > 0.05) return 'chuchote';
+  if (e.actMoy > 0.12) return 'voix';
+  return 'calme';
+}
+function majSense() {
+  const e = ST.etat, S = window.SND.sense;
+  S.niveau = e.niveau; S.plancher = e.plancher; S.actif = e.actif; S.voix = e.voix; S.masque = e.masque;
+  S.bandes = { graves: Math.sqrt(e.bandes.graves), voix: Math.sqrt(e.bandes.voix), aigus: Math.sqrt(e.bandes.aigus) };
+  S.rire = e.temps - ST.dernRireT < 20; S.silenceS = e.silenceS; S.ambianceSon = ambianceSon(e);
+  S.activite10s = e.actMoy; S.voixPart = e.voixMoy; S.stocks = e.stocks;
+  // chuchote : parole peu voisée (voir voisement dans le moteur) ; fort : à plus de 28 dB du bruit de fond.
+  S.chuchote = e.chuchote; S.chuchotePart = e.chuPart; S.voisement = e.voisPart;
+  // fort : plus fort que TA parole habituelle (+6 dB au-dessus de son 80e centile), plus au-dessus du bruit de fond :
+  // dans une pièce calme, une voix normale est à +32–60 dB du fond et passait pour forte (remarque de Tom, 03/12).
+  S.fort = e.actif && !e.chuchote && isFinite(e.refParole) && 20 * Math.log10(Math.max(e.niveau, 1e-7)) > e.refParole + ST.R.eclatDb;
+  S.cri = e.temps - ST.dernCriT < 3; S.cris30 = ST.cris.filter(x => e.temps - x < 30).length;
+  ST.rires = ST.rires.filter(x => e.temps - x < 30); S.rires30 = ST.rires.length;
+  window.SND.level = Math.min(1, e.sortie / Math.max(0.05, ST.R.plafond));
+}
+
+// =====================================================================
+// window.SND : interface pour le fil scénarisation (et le portage).
+// Une seule analyse du micro pour tout le projet : SND.sense.
+// =====================================================================
+window.SND = {
+  level: 0,                 // niveau de sortie 0..1 (rapporté au plafond du limiteur)
+  sense: { niveau: 0, plancher: 0, bandes: { graves: 0, voix: 0, aigus: 0 }, actif: false, voix: false, chuchote: false, fort: false, voixPart: 0, rire: false, rires30: 0, cri: false, cris30: 0, silenceS: 0, masque: false, ambianceSon: 'inconnue', activite10s: 0, stocks: null },
+  // play(id, {gain, ms}) : ids echo, souffle, chuchote, silence, volee, reverbe, larsen, rire, evp.
+  // echo et rire sans souvenir s'arment au lieu d'échouer ; echo {maintenant:true} rejoue le dernier son.
+  play(id, o) { o = Object.assign({}, o); if (id === 'echo' && o.maintenant == null && o.attente != null) o.maintenant = true; if (id === 'rire' && o.maintenant == null) o.maintenant = false; fx(id, o); },
+  stop() { envoyer({ cmd: 'stop' }); },
+  evp(o) { fx('evp', o || {}); },
+  set(k, v) { regler(k, v); },
+  on(type, cb) { (ST.auditeurs[type] = ST.auditeurs[type] || []).push(cb); },
+  fiches: {
+    echo:     { famille: 'voix rendue', intensite: 2, besoin: 'voix', ambiances: ['penombre_voix', 'penombre_chuchote', 'tamise'] },
+    souffle:  { famille: 'pièce vivante', intensite: 1, besoin: 'silence', ambiances: ['penombre_silence', 'noir', 'tamise'] },
+    chuchote: { famille: 'pièce vivante', intensite: 2, besoin: 'silence', ambiances: ['penombre_silence', 'noir'] },
+    volee:    { famille: 'voix rendue', intensite: 3, besoin: 'silence', ambiances: ['penombre_silence', 'penombre_chuchote', 'noir'] },
+    reverbe:  { famille: 'espace', intensite: 2, besoin: 'voix', ambiances: ['penombre_voix', 'penombre_chuchote', 'vacille', 'noir'] },
+    larsen:   { famille: 'apparition', intensite: 4, besoin: 'noir', ambiances: ['noir', 'vacille'] },
+    rire:     { famille: 'voix rendue', intensite: 3, besoin: 'silence', ambiances: ['rire_penombre', 'enjoue', 'penombre_silence'] },
+    evp:      { famille: 'voix rendue', intensite: 3, besoin: 'noir', ambiances: ['noir', 'penombre_silence'] },
+  },
+};
+  async function demarrerWeb() { await demarrer(); return ST.node ? { ok: true } : { ok: false, message: ST.erreur || 'moteur audio refusé' }; }
+  function micEnabled(on) { try { ST.flux && ST.flux.getAudioTracks().forEach((t) => { t.enabled = on; }); } catch (e) {} }
+  const masquer = (ms) => envoyer({ cmd: 'masque', ms });
+  return { SND: window.SND, demarrer: demarrerWeb, micEnabled, masquer, ST };
+})();
+</script>
+<script>
+/* GHOST-CAM MK-VI — prototype web du firmware v0.1 (ESP32-P4), fichier autonome.
+ * Contient : vision fantôme (gamma 0,55, filtres STD/IR/NEG, contours EDG), altérations et glitchs du labo,
+ * six effets visage (tout visage vu, photos comprises), six effets son, chef d'orchestre, EMF et bips, HUD de 1987.
+ * Le catalogue des formes de l'entité n'est PAS intégré (pas encore choisi). */
+/*
+ * LABO DES ALTÉRATIONS — vision fantôme (N&B) de la ghost cam. ESSAI hors parité.
+ *
+ * Ce qui est neuf par rapport à ghost-labo.html :
+ *  1. Suivi de la caméra : le déplacement de l'image est estimé (projections des lignes et des colonnes),
+ *     et chaque effet est accroché à la PIÈCE, pas à l'écran. Les images du passé sont recalées.
+ *     Touche C pour comparer avec l'ancien comportement (effet collé à l'écran).
+ *  2. Nouveaux effets organiques (Lentille, Air qui tremble, Volutes, Colonie, Filaments)
+ *     et effets qui lisent les personnes (Effacement, Suiveur, Sillage).
+ *  3. Sept glitchs VHS courts, qui peuvent couvrir ou révéler une apparition.
+ *  4. Une interface window.ALT que la scénarisation appelle (voir INTERFACE.md à côté de ce fichier).
+ *
+ * Même chaîne que le firmware : camBuf plein cadre 640×375 (filtre de contraste + persistance 0,42),
+ * effets calculés en demi-résolution 320×188 à 15 Hz, résultat ajouté sous forme d'écart.
+ * Tout est en tableaux d'octets, sans filtre CSS, pour que le portage en C soit direct.
+ *
+ * Sans webcam ou avec ?fake=1 : une pièce synthétique (K : la caméra se balade, P : quelqu'un passe).
+ */
+const W = 640, H = 375, N = W * H, HW = 320, HH = 188, HN = HW * HH;
+const HIST = 130;                 // 4,3 s de passé, comme le firmware
+const GRID_W = 40, GRID_H = 24;
+const CAM_BLEND = 0.42;           // persistance de camBuf (CLAUDE.md §6.3)
+const FX_EVERY = 2;               // effets à 15 Hz
+
+const P = new URLSearchParams(location.search);
+let useFake = !!P.get('fake');   // prototype web : choisi à l'allumage
+const EMBED = true;               // prototype web : HUD, touches et pilotage sont ceux du firmware (plus bas)     // dans le chef d'orchestre (iframe) : image seule, piloté par postMessage
+let video = null, cap, capCtx, img, fakeRoom = null;
+const FAKE = { move: true, person: true, t0: 0 };
+
+// --- tampons ---
+const Y = new Uint8Array(N);          // luma brute (avant filtre), sert à l'analyse
+const cam = new Uint8Array(N);        // camBuf : filtré + persistance
+const out = new Uint8Array(N);        // image finale avant RGBA
+const half = new Uint8Array(HN);      // luma brute demi-résolution (suivi caméra, fond)
+const hist = Array.from({ length: HIST }, () => new Uint8Array(HN));   // passé de camBuf, demi-résolution
+const histCX = new Float32Array(HIST), histCY = new Float32Array(HIST);
+let hi = 0, histN = 0;
+let lcur = hist[0];
+const ldst = new Uint8Array(HN), dl = new Int16Array(HN), M = new Float32Array(HN), TMP = new Float32Array(HN);
+const fg = new Float32Array(HN);      // 0..1 : « quelque chose qui n'est pas la pièce » (personne)
+const LUT = new Uint8Array(256);      // filtre STD du firmware
+// LUT : construite par buildLUT() (gamma 0,55 du firmware + filtre STD/IR/NEG), plus bas
+const SHADE = new Uint16Array(N);     // vignettage × scanlines, 0..256
+const grid = new Float32Array(GRID_W * GRID_H);
+
+// --- état ---
+let now = 0, frameN = 0, deltaOn = false, fxMs = 0;
+let SHOW = { help: true, debug: false, name: true };
+let COMP = true;                       // effets accrochés à la pièce (C)
+let rng = 0x9e3779b9;
+const rnd = () => { rng ^= rng << 13; rng ^= rng >>> 17; rng ^= rng << 5; return (rng >>> 0) / 4294967296; };
+
+// =====================================================================
+// 1. SUIVI DE LA CAMÉRA
+// Projections : somme de chaque colonne et de chaque ligne de l'image demi-résolution, filtrées
+// (on retire la moyenne glissante, donc l'éclairage), puis on cherche le décalage qui les superpose
+// à celles de l'image précédente. Coût P4 supposé < 1 ms. Ne voit ni la rotation ni le zoom :
+// sur la carte, le gyroscope de l'ICM-20948 peut compléter (roulis) ou remplacer cette estimation.
+// =====================================================================
+const MV = { camX: 0, camY: 0, vx: 0, vy: 0, speed: 0, conf: 0, still_ms: 0, moved_ms: 1e9, ok: false,
+  refX: 0, refY: 0, sx: 0, sy: 0 };
+const colP = new Float32Array(HW), rowP = new Float32Array(HH), colQ = new Float32Array(HW), rowQ = new Float32Array(HH);
+const colT = new Float32Array(HW), rowT = new Float32Array(HH);
+const MV_WIN = 10, MV_MARGIN = 24, MV_REBASE = 8;
+
+function highpass(a, n, r, tmp) {
+  for (let i = 0; i < n; i++) {
+    const lo = Math.max(0, i - r), hi2 = Math.min(n - 1, i + r);
+    let m = 0; for (let k = lo; k <= hi2; k++) m += a[k];        // n petit (≤ 320) : direct
+    tmp[i] = a[i] - m / (hi2 - lo + 1);
+  }
+  a.set(tmp);
+}
+// Décalage s tel que a(x) ≈ ref(x + s), cherché autour de la valeur précédente.
+// Somme des carrés (et non des valeurs absolues) : l'interpolation sous-pixel en parabole est juste.
+function match1(a, b, n, center) {
+  const c0 = Math.round(center), err = new Float32Array(2 * MV_WIN + 1);
+  let best = 0, be = 1e30, sum = 0;
+  for (let k = -MV_WIN; k <= MV_WIN; k++) {
+    const s = clamp(c0 + k, -MV_MARGIN + 1, MV_MARGIN - 1);
+    let e = 0; for (let x = MV_MARGIN; x < n - MV_MARGIN; x++) { const d = a[x] - b[x + s]; e += d * d; }
+    err[k + MV_WIN] = e; sum += e; if (e < be) { be = e; best = k; }
+  }
+  let sub = c0 + best;
+  if (best > -MV_WIN && best < MV_WIN) {
+    const l = err[best + MV_WIN - 1], c = err[best + MV_WIN], r = err[best + MV_WIN + 1], d = l - 2 * c + r;
+    if (d > 1e-6) sub += 0.5 * (l - r) / d;
+  }
+  const mean = sum / err.length;
+  return [sub, mean > 1e-6 ? (mean - be) / mean : 0];
+}
+function trackCamera(dt) {
+  colP.fill(0); rowP.fill(0);
+  for (let y = 0, i = 0; y < HH; y++) { let rs = 0; for (let x = 0; x < HW; x++, i++) { const v = half[i]; colP[x] += v; rs += v; } rowP[y] = rs; }
+  for (let x = 0; x < HW; x++) colP[x] /= HH;
+  for (let y = 0; y < HH; y++) rowP[y] /= HW;
+  highpass(colP, HW, 12, colT); highpass(rowP, HH, 12, rowT);
+  const px0 = MV.camX, py0 = MV.camY;
+  if (!MV.ok) { colQ.set(colP); rowQ.set(rowP); MV.ok = true; MV.refX = MV.camX; MV.refY = MV.camY; MV.sx = MV.sy = 0; }
+  else {
+    // Comparaison avec une image de référence (et non la précédente) : les petites erreurs
+    // sous-pixel ne s'additionnent pas d'image en image. On change de référence tous les 8 px.
+    const [ax, cx] = match1(colP, colQ, HW, MV.sx), [ay, cy] = match1(rowP, rowQ, HH, MV.sy);
+    MV.conf = Math.min(cx, cy);
+    if (cx > 0.12) MV.sx = ax;          // image trop plate (noir complet) : on garde l'ancienne valeur
+    if (cy > 0.12) MV.sy = ay;
+    MV.camX = MV.refX + MV.sx; MV.camY = MV.refY + MV.sy;
+    if (Math.abs(MV.sx) > MV_REBASE || Math.abs(MV.sy) > MV_REBASE || cx < 0.12 || cy < 0.12) {
+      colQ.set(colP); rowQ.set(rowP); MV.refX = MV.camX; MV.refY = MV.camY; MV.sx = MV.sy = 0;
+    }
+  }
+  const sx = MV.camX - px0, sy = MV.camY - py0;
+  const k = 1 - Math.pow(0.85, dt / 33);
+  MV.vx += (sx * 2 * 1000 / dt - MV.vx) * k; MV.vy += (sy * 2 * 1000 / dt - MV.vy) * k;   // px plein cadre par seconde
+  MV.speed = Math.hypot(MV.vx, MV.vy);
+  if (MV.speed < 25) MV.still_ms += dt; else MV.still_ms = Math.max(0, MV.still_ms - 3 * dt);
+  MV.moved_ms = MV.speed > 60 ? 0 : MV.moved_ms + dt;
+}
+// Caméra « vue par les effets » : figée à 0 si le suivi est coupé (comparaison avec l'ancien labo).
+const camE = () => COMP ? MV.camX : 0, camEY = () => COMP ? MV.camY : 0;
+
+// =====================================================================
+// 2. FOND DE LA PIÈCE (pour les effets qui lisent les personnes)
+// Moyenne lente, accrochée à la pièce (recalée au pixel près quand la caméra bouge).
+// Ce qui s'en écarte nettement = une personne, une main, un objet déplacé.
+// =====================================================================
+const BG = { b: new Float32Array(HN), X: 0, Y: 0, n: 0 };
+function shiftRoom(buf, st, fill) {
+  const ix = Math.round(MV.camX - st.X), iy = Math.round(MV.camY - st.Y);
+  if (!ix && !iy) return;
+  for (let y = 0, i = 0; y < HH; y++) for (let x = 0; x < HW; x++, i++) {
+    const sx = x + ix, sy = y + iy;
+    TMP[i] = sx >= 0 && sy >= 0 && sx < HW && sy < HH ? buf[sy * HW + sx] : (fill ? fill[i] : 0);
+  }
+  buf.set(TMP); st.X += ix; st.Y += iy;
+}
+const SENSE = { luma: 0, darkRatio: 0, contrast: 0, flicker: 0, camSpeed: 0, camStill_ms: 0, sceneMotion: 0, fgArea: 0, faces: 0, silhouettes: 0, liveFaces: 0 };
+const flick = []; let flickT = 0;
+function updateBackground(dt) {
+  shiftRoom(BG.b, BG, half);
+  const fast = MV.speed > 120;
+  const warm = BG.n < 30;
+  let area = 0;
+  for (let i = 0; i < HN; i++) {
+    const v = half[i], d = v - BG.b[i], ad = d < 0 ? -d : d;
+    // Sur une arête nette, un recalage au pixel près laisse un écart : on tolère en proportion du relief.
+    const x = i % HW, gx = x > 0 && x < HW - 1 ? Math.abs(BG.b[i + 1] - BG.b[i - 1]) : 0, gy = i >= HW && i < HN - HW ? Math.abs(BG.b[i + HW] - BG.b[i - HW]) : 0;
+    const a = warm ? 0.3 : fast ? 0.15 : ad < 18 ? 0.04 : 0.006;
+    BG.b[i] += d * a;
+    // Pendant un balayage rapide le fond est faux : on n'annonce personne.
+    const f = fast || warm ? 0 : Math.min(1, Math.max(0, (ad - 16 - 0.6 * (gx > gy ? gx : gy)) / 28));
+    fg[i] = f; area += f;
+  }
+  BG.n++;
+  SENSE.fgArea = area / HN;
+}
+function analyzeGrid(dt) {
+  const cw = W / GRID_W, ch = H / GRID_H;
+  let sum = 0, dark = 0;
+  for (let gy = 0; gy < GRID_H; gy++) for (let gx = 0; gx < GRID_W; gx++) {
+    let s = 0, n = 0;
+    for (let y = Math.floor(gy * ch); y < Math.floor((gy + 1) * ch); y += 3) for (let x = Math.floor(gx * cw); x < Math.floor((gx + 1) * cw); x += 3) { s += Y[y * W + x]; n++; }
+    const l = s / n; grid[gy * GRID_W + gx] = l; sum += l; if (l < 65) dark++;
+  }
+  const n = GRID_W * GRID_H, avg = sum / n;
+  let v = 0; for (let i = 0; i < n; i++) v += (grid[i] - avg) ** 2;
+  SENSE.luma = avg; SENSE.darkRatio = dark / n; SENSE.contrast = Math.sqrt(v / n);
+  // Vacillement : écart type de la luminance moyenne sur ~2 s, seulement caméra immobile
+  // (un balayage change la luminance sans que la lumière vacille).
+  flickT += dt;
+  if (flickT >= 100) {
+    flickT = 0;
+    if (MV.speed > 40) flick.length = 0; else { flick.push(avg); if (flick.length > 20) flick.shift(); }
+    if (flick.length >= 8) { const m = flick.reduce((a, b) => a + b) / flick.length; SENSE.flicker = Math.sqrt(flick.reduce((a, b) => a + (b - m) ** 2, 0) / flick.length); }
+    else SENSE.flicker = 0;
+  }
+  SENSE.camSpeed = MV.speed; SENSE.camStill_ms = MV.still_ms;
+  SENSE.sceneMotion += (SENSE.fgArea - SENSE.sceneMotion) * 0.3;
+}
+
+// =====================================================================
+// 3. OUTILS DES EFFETS (demi-résolution)
+// =====================================================================
+// Une image du passé, avec son décalage par rapport à maintenant : lire o.b en (x + o.dx, y + o.dy)
+// donne le même point de la pièce qu'en (x, y) aujourd'hui.
+function old(ms) {
+  const back = Math.min(HIST - 2, Math.max(0, histN - 1), Math.max(0, Math.round(ms / 33)));
+  const k = (hi - 1 - back + HIST * 2) % HIST, kn = (hi - 1 + HIST) % HIST;
+  return { b: hist[k], dx: COMP ? histCX[kn] - histCX[k] : 0, dy: COMP ? histCY[kn] - histCY[k] : 0 };
+}
+// Lecture recalée ; hors champ (la pièce n'était pas encore filmée) on rend l'image actuelle.
+function oAt(o, x, y, i) {
+  const X = Math.round(x + o.dx), Yy = Math.round(y + o.dy);
+  return X >= 0 && Yy >= 0 && X < HW && Yy < HH ? o.b[Yy * HW + X] : lcur[i];
+}
+const px = (b, x, y) => b[(y < 0 ? 0 : y >= HH ? HH - 1 : y | 0) * HW + (x < 0 ? 0 : x >= HW ? HW - 1 : x | 0)];
+function bil(b, x, y) {
+  x = x < 0 ? 0 : x > HW - 1.001 ? HW - 1.001 : x; y = y < 0 ? 0 : y > HH - 1.001 ? HH - 1.001 : y;
+  const x0 = x | 0, y0 = y | 0, fx = x - x0, fy = y - y0, i = y0 * HW + x0;
+  const a = b[i] + (b[i + 1] - b[i]) * fx, c = b[i + HW] + (b[i + HW + 1] - b[i + HW]) * fx;
+  return a + (c - a) * fy;
+}
+const clamp = (v, a, b) => v < a ? a : v > b ? b : v;
+const env = (u, a = 0.25, b = 0.3) => { const s = (v) => v * v * (3 - 2 * v); return s(clamp(u / a, 0, 1)) * s(clamp((1 - u) / b, 0, 1)); };
+let SEED = 0;
+const h1 = (n) => { const v = Math.sin(n * 127.1 + SEED * 311.7) * 43758.5; return v - Math.floor(v); };
+
+// Masque : quelques taches molles près de (cx, cy), bords flous et mouvants (repris du labo).
+function mask(cx, cy, r, t, n = 4) {
+  M.fill(0);
+  const Pp = [];
+  for (let i = 0; i < n; i++) Pp.push([cx + (h1(i + 1) - 0.5) * r * 1.3 + Math.sin(t * 0.7 + i * 2) * r * 0.1, cy + (h1(i + 9) - 0.5) * r * 1.8 + Math.cos(t * 0.6 + i) * r * 0.1, r * (0.55 + h1(i + 20) * 0.6)]);
+  const x0 = Math.max(0, cx - r * 2.4 | 0), x1 = Math.min(HW, cx + r * 2.4 | 0), y0 = Math.max(0, cy - r * 2.6 | 0), y1 = Math.min(HH, cy + r * 2.6 | 0);
+  for (let y = y0; y < y1; y++) for (let x = x0; x < x1; x++) {
+    const wx = x + 6 * Math.sin(y * 0.07 + t) + 3 * Math.sin(y * 0.19 - t * 1.4), wy = y + 6 * Math.sin(x * 0.06 - t * 0.8);
+    let f = 0;
+    for (const p of Pp) { const q = 1 - ((wx - p[0]) ** 2 + (wy - p[1]) ** 2) / (p[2] * p[2]); if (q > 0) f += q * q; }
+    M[y * HW + x] = Math.min(1, f * 1.3);
+  }
+}
+const mixAll = (fn) => { for (let y = 0; y < HH; y++) for (let x = 0; x < HW; x++) { const i = y * HW + x, m = M[i]; ldst[i] = m > 0.004 ? lcur[i] + (fn(x, y, i) - lcur[i]) * m : lcur[i]; } };
+// Disque doux 0..1 (bord en cloche).
+const disc = (x, y, cx, cy, rx, ry) => { const q = 1 - ((x - cx) / rx) ** 2 - ((y - cy) / ry) ** 2; return q > 0 ? q * q : 0; };
+
+// Champ de « curl noise » sur une grille de 8 px, évalué en coordonnées de la pièce :
+// un tourbillon sans source ni puits, donc l'image glisse sans se tasser.
+const CGW = 42, CGH = 26, PSI = new Float32Array(CGW * CGH), CDX = new Float32Array(CGW * CGH), CDY = new Float32Array(CGW * CGH);
+function curlField(sc, t, amp) {
+  const ox = camE(), oy = camEY();
+  for (let j = 0; j < CGH; j++) for (let i = 0; i < CGW; i++) PSI[j * CGW + i] = noise((i * 8 + ox) * sc, (j * 8 + oy) * sc, t);
+  for (let j = 0; j < CGH; j++) for (let i = 0; i < CGW; i++) {
+    const k = j * CGW + i, l = PSI[j * CGW + Math.max(0, i - 1)], r = PSI[j * CGW + Math.min(CGW - 1, i + 1)];
+    const u = PSI[Math.max(0, j - 1) * CGW + i], d = PSI[Math.min(CGH - 1, j + 1) * CGW + i];
+    CDX[k] = (d - u) * amp * 4; CDY[k] = -(r - l) * amp * 4;
+  }
+}
+function curlAt(x, y) {
+  const gx = clamp(x / 8, 0, CGW - 1.001), gy = clamp(y / 8, 0, CGH - 1.001), i0 = gx | 0, j0 = gy | 0, fx = gx - i0, fy = gy - j0, k = j0 * CGW + i0;
+  const lx = (a) => { const t = a[k] + (a[k + 1] - a[k]) * fx, b = a[k + CGW] + (a[k + CGW + 1] - a[k + CGW]) * fx; return t + (b - t) * fy; };
+  CURL[0] = lx(CDX); CURL[1] = lx(CDY);
+}
+const CURL = [0, 0];
+
+// Flou boîte séparable sur un Float32 demi-résolution (pour adoucir les masques « personne »).
+function blurF(a, r) {
+  for (let y = 0; y < HH; y++) { let s = 0; const o = y * HW; for (let x = -r; x <= r; x++) s += a[o + clamp(x, 0, HW - 1)]; for (let x = 0; x < HW; x++) { TMP[o + x] = s / (2 * r + 1); s += a[o + Math.min(HW - 1, x + r + 1)] - a[o + Math.max(0, x - r)]; } }
+  for (let x = 0; x < HW; x++) { let s = 0; for (let y = -r; y <= r; y++) s += TMP[clamp(y, 0, HH - 1) * HW + x]; for (let y = 0; y < HH; y++) { a[y * HW + x] = s / (2 * r + 1); s += TMP[Math.min(HH - 1, y + r + 1) * HW + x] - TMP[Math.max(0, y - r) * HW + x]; } }
+}
+const FGS = new Float32Array(HN);   // fg adouci, recalculé à la demande
+
+// Grilles de simulation accrochées à la pièce : cellule (i, j) <-> pixel x = i*cell - (camE - st.cx).
+const roomOff = (st) => [camE() - st.cx, camEY() - st.cy];
+
+// =====================================================================
+// 4. LES EFFETS
+// Fiche : n nom, d description, fam famille, need (sombre / immobile / mouvement / personne / tout),
+// amb ambiances conseillées (noms communs avec le fil scénarisation), lvl 1..4 (1 à peine visible, 4 sommet),
+// p4 coût estimé sur la carte en demi-résolution à 15 Hz (SUPPOSÉ, non mesuré), ms durée par défaut,
+// where : où naît l'effet (sombre, centre, bord, personne).
+// f(u, e, S, t, st) : u avancement 0..1, e intensité enveloppée, S point d'ancrage dans l'image (suit la pièce).
+// =====================================================================
+const FX = [
+  // ---------- reprises du train fantôme, maintenant accrochées à la pièce ----------
+  { id: 'retard', n: 'Retard', d: 'un coin de la pièce a 1,5 s de retard', fam: 'temps', need: 'mouvement', amb: ['tamise', 'penombre_silence', 'penombre_chuchote'], lvl: 2, p4: '1–2 ms', ms: 7000,
+    f: (u, e, S, t) => { mask(S[0], S[1], 62, t, 5); const o = old(1500); mixAll((x, y, i) => lcur[i] + (oAt(o, x, y, i) - lcur[i]) * Math.min(1, e)); } },
+  { id: 'ombre', n: 'Ombre restée', d: 'ce qui était sombre le reste après être parti', fam: 'temps', need: 'mouvement', amb: ['penombre_silence', 'penombre_voix', 'noir'], lvl: 2, p4: '2–3 ms', ms: 8000,
+    f: (u, e) => { M.fill(1); const a = old(700), b = old(1600), c = old(2600); mixAll((x, y, i) => { const m = Math.min(oAt(a, x, y, i), oAt(b, x, y, i), oAt(c, x, y, i)); return lcur[i] + (Math.min(lcur[i], m + 10) - lcur[i]) * 0.75 * e; }); } },
+  { id: 'mur', n: 'Mur qui respire', d: 'une surface gonfle et se creuse', fam: 'organique', need: 'immobile', amb: ['tamise', 'penombre_silence'], lvl: 2, p4: '2 ms', ms: 9000,
+    f: (u, e, S, t) => { mask(S[0], S[1], 70, t * 0.3, 3); const k = Math.sin(t * 1.5) * 0.06 * e; mixAll((x, y) => bil(lcur, S[0] + (x - S[0]) * (1 - k), S[1] + (y - S[1]) * (1 - k))); } },
+  { id: 'gel', n: 'Image gelée', d: 'une tache ne bouge plus quand tout bouge', fam: 'temps', need: 'mouvement', amb: ['tamise', 'penombre_voix', 'enjoue'], lvl: 2, p4: '1–2 ms', ms: 6000,
+    f: (u, e, S, t, st) => { if (!st.fr) { st.fr = lcur.slice(); st.fx = camE(); st.fy = camEY(); } mask(S[0], S[1], 58, 0, 4); const o = { b: st.fr, dx: camE() - st.fx, dy: camEY() - st.fy }; mixAll((x, y, i) => lcur[i] + (oAt(o, x, y, i) - lcur[i]) * Math.min(1, e * 0.95)); } },
+  { id: 'grain', n: 'Trou dans le grain', d: 'une forme visible seulement par le bruit, qui s’y fige', fam: 'organique', need: 'immobile', amb: ['penombre_silence', 'noir'], lvl: 3, p4: '1 ms', ms: 8000,
+    f: (u, e, S, t, st) => {
+      if (!st.g) { st.g = new Float32Array(HN); for (let i = 0; i < HN; i++) st.g[i] = Math.random() - 0.5; st.cx = camE(); st.cy = camEY(); }
+      mask(S[0], S[1], 64, t * 0.4, 5);
+      const [ox, oy] = roomOff(st), ix = Math.round(ox), iy = Math.round(oy);
+      for (let y = 0, i = 0; y < HH; y++) for (let x = 0; x < HW; x++, i++) {
+        // Dans la forme, le grain est figé ET accroché à la pièce : il glisse avec le mur.
+        const nz = M[i] > 0.35 ? st.g[(((y + iy) % HH + HH) % HH) * HW + (((x + ix) % HW + HW) % HW)] : Math.random() - 0.5;
+        ldst[i] = clamp(lcur[i] + nz * 38 * e, 0, 255);
+      } } },
+  { id: 'souvenir', n: 'Souvenir', d: 'un bout de pièce d’il y a 4 s, en miroir, en transparence', fam: 'temps', need: 'tout', amb: ['tamise', 'penombre_chuchote'], lvl: 2, p4: '1–2 ms', ms: 6000,
+    f: (u, e, S, t) => { mask(S[0], S[1], 75, t * 0.3, 4); const o = old(4000); mixAll((x, y, i) => lcur[i] + (oAt(o, 2 * S[0] - x, y, i) - lcur[i]) * 0.35 * e); } },
+  { id: 'coulure', n: 'Coulure', d: 'l’obscurité coule des bords sombres', fam: 'organique', need: 'sombre', amb: ['penombre_silence', 'noir'], lvl: 3, p4: '3–4 ms', ms: 8000,
+    f: (u, e, S, t) => { M.fill(1); const ox = camE(); mixAll((x, y) => { let v = lcur[y * HW + x]; const L = Math.round(4 + 20 * noise((x + ox) * 0.08, 3) * e); for (let j = 2; j < L; j += 3) { const s = px(lcur, x, y - j); if (s < v - 14) v += (s - v) * 0.5 * (1 - j / L) * e; } return v; }); } },
+  { id: 'fumee', n: 'Fumée d’ombre', d: 'les zones sombres dérivent lentement', fam: 'organique', need: 'sombre', amb: ['penombre_silence', 'noir', 'vacille'], lvl: 3, p4: '3–5 ms', ms: 9000,
+    f: (u, e, S, t) => {
+      curlField(0.012, t * 0.25, 9);
+      const o = old(400);
+      for (let y = 0, i = 0; y < HH; y++) for (let x = 0; x < HW; x++, i++) {
+        const v = lcur[i], k = Math.max(0, 1 - v / 60) * e * 0.85;
+        if (k < 0.02) { ldst[i] = v; continue; }
+        curlAt(x, y);
+        ldst[i] = clamp(v + (oAt(o, x + CURL[0] * 2.4, y + CURL[1] * 2.4, i) - v) * Math.min(1, k), 0, 255);
+      } } },
+  { id: 'contretemps', n: 'Contretemps', d: 'l’image se déphase ligne par ligne', fam: 'temps', need: 'mouvement', amb: ['enjoue', 'rire_penombre', 'penombre_voix'], lvl: 3, p4: '1 ms', ms: 5000,
+    f: (u, e) => { for (let y = 0; y < HH; y++) { const o = old(900 * e * (0.5 + 0.5 * Math.sin(y * 0.045 + u * 6))); for (let x = 0; x < HW; x++) { const i = y * HW + x; ldst[i] = oAt(o, x, y, i); } } } },
+  { id: 'bord', n: 'Veille du bord', d: 'le noir des coins avance vers le centre, d’un seul côté', fam: 'lumière', need: 'sombre', amb: ['penombre_silence', 'noir'], lvl: 2, p4: '1 ms', ms: 9000,
+    f: (u, e, S, t) => { const left = h1(7) > 0.5; for (let y = 0; y < HH; y++) { const lim = (18 + 62 * noise(y * 0.03, t * 0.35)) * e; for (let x = 0; x < HW; x++) { const X = left ? x : HW - x, k = clamp((lim - X) / 22, 0, 1), i = y * HW + x; ldst[i] = lcur[i] * (1 - 0.92 * k); } } } },
+  { id: 'echange', n: 'Échange', d: 'deux endroits de la pièce se confondent', fam: 'temps', need: 'immobile', amb: ['tamise', 'penombre_silence'], lvl: 2, p4: '1–2 ms', ms: 6000,
+    f: (u, e, S, t) => { const T = [HW - S[0], HH - S[1]]; mask(S[0], S[1], 55, t * 0.3, 4); mixAll((x, y) => px(lcur, x, y) + (px(lcur, x - S[0] + T[0], y - S[1] + T[1]) - px(lcur, x, y)) * 0.28 * e); } },
+  { id: 'reflet', n: 'Reflet inverse', d: 'une zone est à peine négative', fam: 'lumière', need: 'tout', amb: ['pleine_lumiere', 'tamise'], lvl: 1, p4: '1 ms', ms: 5000,
+    f: (u, e, S, t) => { mask(S[0], S[1], 60, t * 0.5, 5); const b = 0.22 * e; mixAll((x, y, i) => lcur[i] + (90 - lcur[i]) * b * 1.6); } },
+  { id: 'passage', n: 'Passage', d: 'quelqu’un passe devant la lumière (ombre accrochée à la pièce)', fam: 'lumière', need: 'tout', amb: ['tamise', 'pleine_lumiere', 'penombre_voix'], lvl: 2, p4: '1 ms', ms: 3200,
+    f: (u, e, S, t, st) => { if (st.cx === undefined) { st.cx = camE(); } const c = (u * 1.5 - 0.25) * HW - (camE() - st.cx), dir = h1(3) > 0.5; for (let y = 0; y < HH; y++) { const ry = 0.7 + 0.3 * Math.sin(y * 0.03); for (let x = 0; x < HW; x++) { const X = dir ? x : HW - x, k = Math.exp(-(((X - c) / 46) ** 2)) * ry, i = y * HW + x; ldst[i] = lcur[i] * (1 - 0.3 * k * Math.min(1, e)); } } } },
+
+  // ---------- nouveaux : organiques (familles 1 à 4 de IDEES.md §15) ----------
+  { id: 'lentille', n: 'Lentille', d: 'une loupe invisible dérive dans la pièce, le mur glisse autour', fam: 'organique', need: 'tout', amb: ['tamise', 'penombre_silence', 'penombre_chuchote'], lvl: 2, p4: '2–3 ms (zone de 140 px seulement)', ms: 9000, where: 'sombre',
+    f: (u, e, S, t, st) => {
+      curlField(0.02, t * 0.3, 7);
+      const cx = S[0] + Math.sin(t * 0.21 + SEED) * 26, cy = S[1] + Math.cos(t * 0.17 + SEED) * 14, R = 68;
+      ldst.set(lcur);
+      for (let y = Math.max(0, cy - R | 0); y < Math.min(HH, cy + R); y++) for (let x = Math.max(0, cx - R | 0); x < Math.min(HW, cx + R); x++) {
+        const f = disc(x, y, cx, cy, R, R * 0.85); if (f <= 0) continue;
+        curlAt(x, y);
+        const mag = 0.22 * f * e;   // on lit plus près du centre : ça grossit
+        const sx = x - (x - cx) * mag + CURL[0] * f * e, sy = y - (y - cy) * mag + CURL[1] * f * e;
+        ldst[y * HW + x] = bil(lcur, sx, sy);
+      } } },
+  { id: 'chaleur', n: 'Air qui tremble', d: 'au-dessus d’une ombre, l’air ondule comme au-dessus d’une route en été', fam: 'organique', need: 'immobile', amb: ['penombre_silence', 'tamise', 'vacille'], lvl: 1, p4: '1–2 ms', ms: 8000, where: 'sombre',
+    f: (u, e, S, t) => {
+      ldst.set(lcur);
+      const cx = S[0], cy = S[1] - 30, rx = 46, ry = 80;
+      for (let y = Math.max(0, cy - ry | 0); y < Math.min(HH, cy + ry); y++) {
+        const wob = Math.sin(y * 0.23 + t * 7.5) + 0.6 * Math.sin(y * 0.51 - t * 11);
+        for (let x = Math.max(0, cx - rx | 0); x < Math.min(HW, cx + rx); x++) {
+          const f = disc(x, y, cx, cy, rx, ry) * Math.min(1, e); if (f <= 0) continue;
+          const dx = wob * 1.8 * f + Math.sin(x * 0.13 + t * 3) * 0.6 * f, dy = Math.sin(x * 0.17 - t * 5) * 0.9 * f;
+          ldst[y * HW + x] = clamp(bil(lcur, x + dx, y + dy) + wob * 3 * f, 0, 255);
+        } } } },
+  { id: 'volutes', n: 'Volutes', d: 'le noir pousse en volutes qui tournent, se dissout quand on bouge', fam: 'organique', need: 'sombre', amb: ['penombre_silence', 'noir', 'vacille'], lvl: 3, p4: '3–5 ms (PPA pour le zoom ?)', ms: 10000, where: 'sombre',
+    f: (u, e, S, t, st) => {
+      // Feedback vidéo localisé (famille 2) : un tampon réinjecté avec zoom et rotation,
+      // remis à l'image réelle dans le clair (le feedback ne vit que dans le noir).
+      if (!st.F) { st.F = Float32Array.from(lcur); st.X = MV.camX; st.Y = MV.camY; st.dir = h1(11) > 0.5 ? 1 : -1; }
+      if (COMP) shiftRoom(st.F, st, lcur);
+      const F = st.F, G = TMP, R = 96, z = 0.982, a = 0.016 * st.dir, ca = Math.cos(a), sa = Math.sin(a);
+      const flee = clamp(MV.speed / 250, 0, 1);             // on bouge : le feedback se dissout
+      curlField(0.03, t * 0.5, 3);
+      for (let y = 0, i = 0; y < HH; y++) for (let x = 0; x < HW; x++, i++) {
+        const v = lcur[i];
+        const f = disc(x, y, S[0], S[1], R, R * 0.8);
+        if (f <= 0) { G[i] = v; continue; }
+        curlAt(x, y);
+        const dx = x - S[0], dy = y - S[1];
+        const s = bil(F, S[0] + (dx * ca - dy * sa) * z + CURL[0], S[1] + (dx * sa + dy * ca) * z + CURL[1]);
+        const inj = Math.min(1, 0.07 + 0.9 * clamp((v - 30) / 70, 0, 1) + flee + (1 - f) * 0.4);
+        // Dans le noir, une fumée grise naît du bruit et s'entretient dans la boucle (équilibre vers 15–30).
+        G[i] = clamp(s + (v - s) * inj + (1 - inj) * ((rnd() - 0.5) * 16 + 1.2), 0, 110);
+      }
+      F.set(G);
+      for (let y = 0, i = 0; y < HH; y++) for (let x = 0; x < HW; x++, i++) {
+        const f = disc(x, y, S[0], S[1], R, R * 0.8) * Math.min(1, e);
+        ldst[i] = f > 0 ? clamp(lcur[i] + (F[i] - lcur[i]) * f, 0, 255) : lcur[i];
+      } } },
+  { id: 'colonie', n: 'Colonie', d: 'une colonie de taches rampe dans l’ombre et s’évapore à la lumière', fam: 'organique', need: 'sombre', amb: ['noir', 'penombre_silence'], lvl: 3, p4: '2 ms (grille 80×47, 12 pas)', ms: 12000, where: 'sombre',
+    f: (u, e, S, t, st) => {
+      // Réaction-diffusion de Gray-Scott, nourrie par l'ombre (famille 3). Grille de 4 px demi-résolution.
+      const GW = 80, GH = 47, C = 4;
+      if (!st.U) {
+        st.U = new Float32Array(GW * GH).fill(1); st.V = new Float32Array(GW * GH); st.U2 = new Float32Array(GW * GH); st.V2 = new Float32Array(GW * GH);
+        st.cx = camE(); st.cy = camEY();
+        const gi = S[0] / C | 0, gj = S[1] / C | 0;
+        for (let k = 0; k < 7; k++) { const a = clamp(gi + (h1(k + 1) - 0.5) * 14 | 0, 2, GW - 3), b = clamp(gj + (h1(k + 9) - 0.5) * 10 | 0, 2, GH - 3); for (let q = -1; q <= 1; q++) for (let p = -1; p <= 1; p++) { st.V[(b + q) * GW + a + p] = 0.5; st.U[(b + q) * GW + a + p] = 0.5; } }
+      }
+      const [ox, oy] = roomOff(st);
+      const feed = new Float32Array(GW * GH);
+      for (let j = 0; j < GH; j++) for (let i = 0; i < GW; i++) { const X = i * C - ox, Yy = j * C - oy; const l = X >= 0 && Yy >= 0 && X < HW && Yy < HH ? lcur[(Yy | 0) * HW + (X | 0)] : 200; feed[j * GW + i] = clamp(1 - l / 75, 0, 1); }
+      let U = st.U, V = st.V, U2 = st.U2, V2 = st.V2;
+      for (let s = 0; s < 12; s++) {
+        for (let j = 1; j < GH - 1; j++) for (let i = 1; i < GW - 1; i++) {
+          const k = j * GW + i, uu = U[k], vv = V[k], dk = feed[k];
+          const lu = (U[k - 1] + U[k + 1] + U[k - GW] + U[k + GW]) * 0.2 + (U[k - GW - 1] + U[k - GW + 1] + U[k + GW - 1] + U[k + GW + 1]) * 0.05 - uu;
+          const lv = (V[k - 1] + V[k + 1] + V[k - GW] + V[k + GW]) * 0.2 + (V[k - GW - 1] + V[k - GW + 1] + V[k + GW - 1] + V[k + GW + 1]) * 0.05 - vv;
+          const Fd = 0.03 + 0.0245 * dk, Kd = 0.068 - 0.006 * dk;   // réglage « corail » dans le noir ; à la lumière la colonie meurt
+          const r = uu * vv * vv;
+          U2[k] = uu + (lu - r + Fd * (1 - uu));
+          V2[k] = vv + (0.5 * lv + r - (Fd + Kd) * vv);
+        }
+        let tt = U; U = U2; U2 = tt; tt = V; V = V2; V2 = tt;
+      }
+      st.U = U; st.V = V; st.U2 = U2; st.V2 = V2;
+      for (let y = 0, i = 0; y < HH; y++) for (let x = 0; x < HW; x++, i++) {
+        const gx = (x + ox) / C, gy = (y + oy) / C;
+        if (gx < 0 || gy < 0 || gx >= GW - 1 || gy >= GH - 1) { ldst[i] = lcur[i]; continue; }
+        const i0 = gx | 0, j0 = gy | 0, fx = gx - i0, fy = gy - j0, k = j0 * GW + i0;
+        const a = V[k] + (V[k + 1] - V[k]) * fx, b = V[k + GW] + (V[k + GW + 1] - V[k + GW]) * fx, v = Math.min(1, (a + (b - a) * fy) * 2.6);
+        // Dans le noir du filtre (presque tout est à 0), assombrir ne se voit pas : la colonie y luit à peine.
+        ldst[i] = clamp(lcur[i] * (1 - 0.55 * v * Math.min(1, e)) + v * Math.min(1, e) * clamp(1 - lcur[i] / 70, 0, 1) * 38, 0, 255);
+      } } },
+  { id: 'filaments', n: 'Filaments', d: 'des filaments nerveux sortent de l’ombre, se relient, se rétractent', fam: 'organique', need: 'sombre', amb: ['noir', 'penombre_silence'], lvl: 4, p4: '2–3 ms (700 agents, grille 160×94)', ms: 11000, where: 'sombre',
+    f: (u, e, S, t, st) => {
+      // Physarum (famille 4) : des agents suivent leur propre trace, attirés par le noir.
+      const GW = 160, GH = 94, C = 2, NA = 700;
+      if (!st.T) {
+        st.T = new Float32Array(GW * GH); st.T2 = new Float32Array(GW * GH); st.A = new Float32Array(NA * 3); st.cx = camE(); st.cy = camEY();
+        for (let a = 0; a < NA; a++) { const r = 6 + rnd() * 10, th = rnd() * 6.283; st.A[a * 3] = S[0] / C + Math.cos(th) * r; st.A[a * 3 + 1] = S[1] / C + Math.sin(th) * r; st.A[a * 3 + 2] = th; }
+      }
+      const [ox, oy] = roomOff(st), T = st.T, A = st.A;
+      const dark = (gx, gy) => { const X = gx * C - ox, Yy = gy * C - oy; return X >= 0 && Yy >= 0 && X < HW && Yy < HH ? clamp(1 - lcur[(Yy | 0) * HW + (X | 0)] / 70, 0, 1) : 0; };
+      const sense = (x, y) => { const i = x | 0, j = y | 0; return i < 0 || j < 0 || i >= GW || j >= GH ? -1 : T[j * GW + i] + dark(x, y) * 1.5; };
+      const retract = u > 0.7;
+      for (let it = 0; it < 2; it++) {
+        for (let a = 0; a < NA; a++) {
+          let x = A[a * 3], y = A[a * 3 + 1], h = A[a * 3 + 2];
+          const SA = 0.55, SD = 5;
+          const c = sense(x + Math.cos(h) * SD, y + Math.sin(h) * SD), l = sense(x + Math.cos(h - SA) * SD, y + Math.sin(h - SA) * SD), r = sense(x + Math.cos(h + SA) * SD, y + Math.sin(h + SA) * SD);
+          if (c >= l && c >= r) {} else if (l > r) h -= 0.4; else if (r > l) h += 0.4; else h += (rnd() - 0.5) * 0.8;
+          x += Math.cos(h); y += Math.sin(h);
+          if (x < 0 || y < 0 || x >= GW || y >= GH || dark(x, y) < 0.05) { h += 3.1416 + (rnd() - 0.5); x = clamp(x, 0, GW - 1); y = clamp(y, 0, GH - 1); }
+          A[a * 3] = x; A[a * 3 + 1] = y; A[a * 3 + 2] = h;
+          if (!retract) T[(y | 0) * GW + (x | 0)] += 1;
+        }
+        const T2 = st.T2, dec = retract ? 0.8 : 0.9;
+        for (let j = 0; j < GH; j++) for (let i = 0; i < GW; i++) {
+          let s = 0; for (let q = -1; q <= 1; q++) for (let p = -1; p <= 1; p++) s += T[clamp(j + q, 0, GH - 1) * GW + clamp(i + p, 0, GW - 1)];
+          T2[j * GW + i] = s / 9 * dec;
+        }
+        T.set(T2);
+      }
+      for (let y = 0, i = 0; y < HH; y++) for (let x = 0; x < HW; x++, i++) {
+        const gx = (x + ox) / C | 0, gy = (y + oy) / C | 0;
+        const v = gx < 0 || gy < 0 || gx >= GW || gy >= GH ? 0 : Math.min(1, T[gy * GW + gx] * 0.22);
+        ldst[i] = clamp(lcur[i] * (1 - 0.6 * v * Math.min(1, e)) + v * Math.min(1, e) * clamp(1 - lcur[i] / 70, 0, 1) * 42, 0, 255);
+      } } },
+
+  // ---------- nouveaux : ils lisent les personnes (fond de la pièce) ----------
+  { id: 'effacement', n: 'Effacement', d: 'quelqu’un qui passe devient à moitié transparent', fam: 'personne', need: 'personne', amb: ['tamise', 'penombre_voix', 'rire_penombre', 'enjoue'], lvl: 3, p4: '2 ms (fond déjà tenu à jour)', ms: 9000, where: 'personne',
+    f: (u, e) => {
+      FGS.set(fg); blurF(FGS, 3);
+      const ix = Math.round(MV.camX - BG.X), iy = Math.round(MV.camY - BG.Y);
+      for (let y = 0, i = 0; y < HH; y++) for (let x = 0; x < HW; x++, i++) {
+        const m = Math.min(1, FGS[i] * 1.6) * 0.6 * Math.min(1, e);
+        if (m < 0.01) { ldst[i] = lcur[i]; continue; }
+        const b = LUT[clamp(Math.round(px(BG.b, x + ix, y + iy)), 0, 255)];
+        ldst[i] = lcur[i] + (b - lcur[i]) * m;
+      } } },
+  { id: 'suiveur', n: 'Suiveur', d: 'là où quelqu’un est passé, sa forme repasse 1,2 s plus tard', fam: 'personne', need: 'personne', amb: ['penombre_voix', 'rire_penombre', 'tamise'], lvl: 3, p4: '2 ms', ms: 9000, where: 'personne',
+    f: (u, e) => {
+      FGS.set(fg); blurF(FGS, 2);
+      const o = old(1200), ix = Math.round(MV.camX - BG.X), iy = Math.round(MV.camY - BG.Y);
+      for (let y = 0, i = 0; y < HH; y++) for (let x = 0; x < HW; x++, i++) {
+        const ov = oAt(o, x, y, i), b = LUT[clamp(Math.round(px(BG.b, x + ix, y + iy)), 0, 255)];
+        // Il y avait quelqu'un, il n'y a plus personne : on fait revenir l'ancienne image.
+        const m = clamp((Math.abs(ov - b) - 22) / 40, 0, 1) * (1 - Math.min(1, FGS[i] * 2)) * 0.45 * Math.min(1, e);
+        ldst[i] = m > 0.01 ? lcur[i] + (ov - lcur[i]) * m : lcur[i];
+      } } },
+  { id: 'sillage', n: 'Sillage', d: 'le sol garde, assombri, le chemin de ceux qui passent', fam: 'personne', need: 'personne', amb: ['penombre_silence', 'penombre_voix', 'noir'], lvl: 2, p4: '1–2 ms', ms: 14000, where: 'personne',
+    f: (u, e, S, t, st) => {
+      if (!st.T) { st.T = new Float32Array(HN); st.X = MV.camX; st.Y = MV.camY; }
+      shiftRoom(st.T, st, null);
+      const T = st.T;
+      for (let i = 0; i < HN; i++) { const v = T[i] * 0.985; T[i] = fg[i] > v ? fg[i] : v; }
+      FGS.set(T); blurF(FGS, 2);
+      for (let i = 0; i < HN; i++) ldst[i] = clamp(lcur[i] * (1 - 0.38 * Math.min(1, FGS[i] * 1.4) * Math.min(1, e)), 0, 255);
+    } },
+];
+
+// =====================================================================
+// 4 bis. VISAGES ET SILHOUETTES (idée de Tom, 03/12)
+// Détection : MediaPipe dans le navigateur (webcam), simulée sur la pièce de synthèse.
+// Chaque détection devient une « cible » accrochée à la pièce. Vraie personne ou image (photo, tableau) :
+// une image accrochée au mur ne bouge pas par rapport à la pièce une fois la caméra compensée,
+// une personne bouge toujours un peu (respiration, balancement). C'est imprécis, mais ça ne coûte rien.
+// =====================================================================
+const TARGETS = []; let TID = 0;
+const DET = { src: 'aucune', lastFace: 0, lastObj: 0 };
+const LIVE_LO = 0.8, LIVE_SPAN = 2.5;      // demi-pixels d'écart type dans la pièce ; À ÉTALONNER sur webcam
+function ingest(dets) {
+  for (const d of dets) {
+    const cx = d.x + d.w / 2 + MV.camX, cy = d.y + d.h / 2 + MV.camY;
+    let best = null, bd = 1e9;
+    for (const T of TARGETS) { if (T.kind !== d.kind) continue; const dd = Math.hypot(T.rx - cx, T.ry - cy); if (dd < Math.max(d.w, d.h) * 0.7 && dd < bd) { bd = dd; best = T; } }
+    if (!best) { best = { id: ++TID, kind: d.kind, rx: cx, ry: cy, w: d.w, h: d.h, hist: [], born: now, live: 0, kp: null }; TARGETS.push(best); }
+    best.rx = cx; best.ry = cy; best.w += (d.w - best.w) * 0.5; best.h += (d.h - best.h) * 0.5; best.seen = now; best.score = d.score ?? 1;
+    best.kp = d.kp ? d.kp.map(([x, y]) => [x + MV.camX - cx, y + MV.camY - cy]) : null;
+    if (MV.speed < 80) best.hist.push([now, cx, cy, d.w]);        // pendant un balayage, le recalage est moins sûr
+    while (best.hist.length && best.hist[0][0] < now - 2500) best.hist.shift();
+    const Hh = best.hist;
+    if (Hh.length >= 5) {
+      const m = [0, 0, 0]; for (const q of Hh) { m[0] += q[1]; m[1] += q[2]; m[2] += q[3]; } m[0] /= Hh.length; m[1] /= Hh.length; m[2] /= Hh.length;
+      let v = 0, vw = 0; for (const q of Hh) { v += (q[1] - m[0]) ** 2 + (q[2] - m[1]) ** 2; vw += (q[3] - m[2]) ** 2; }
+      best.spread = Math.sqrt(v / Hh.length) + 0.5 * Math.sqrt(vw / Hh.length);
+      best.live = clamp((best.spread - LIVE_LO) / LIVE_SPAN, 0, 1);
+    }
+  }
+}
+const etat = (T) => now - T.born < 1500 || T.hist.length < 5 ? 'inconnu' : T.live > 0.5 ? 'vivant' : 'image';
+function freshTargets() { return TARGETS.filter((T) => now - T.seen < 700); }
+function targetFor(want = 'any') {
+  let c = freshTargets();
+  if (want === 'visage' || want === 'silhouette') c = c.filter((T) => T.kind === want);
+  else if (want === 'vivant' || want === 'image') c = c.filter((T) => etat(T) === want);
+  if (!c.length) return null;
+  c.sort((a, b) => (b.kind === 'visage') - (a.kind === 'visage') || b.w * b.h - a.w * a.h);
+  return c[0];
+}
+function fakeDetections() {
+  // Positions connues de la pièce de synthèse, converties en demi-résolution, avec le flou d'un vrai détecteur.
+  const k = 0.4, j = () => (rnd() - 0.5) * 1.0, out2 = [];
+  const toImg = (rx, ry) => [(rx - FAKE.cx) * k, (ry - FAKE.cy) * k];
+  const [px1, py1] = toImg(840, 248), fw = 60 * k, fh = 78 * k;
+  if (px1 > 0 && px1 < HW && py1 > 0 && py1 < HH) out2.push({ kind: 'visage', x: px1 - fw / 2 + j(), y: py1 - fh / 2 + j(), w: fw, h: fh, kp: [[px1 - 13 * k, py1 - 8 * k], [px1 + 13 * k, py1 - 8 * k], [px1, py1 + 4 * k], [px1, py1 + 20 * k]] });
+  if (FAKE.person) {
+    const t = (now - FAKE.t0) / 1000, hx = ((t * 70) % 1900) - 200 + 3 * Math.sin(t * 3), hy = 600 - 370;
+    const [ax, ay] = toImg(hx, hy);
+    if (ax > 5 && ax < HW - 5 && ay > 0 && ay < HH) out2.push({ kind: 'visage', x: ax - 26 * k + j(), y: ay - 32 * k + j(), w: 52 * k, h: 64 * k });
+    const [bx, by] = toImg(hx - 3 * Math.sin(t * 3), 600 - 210);
+    if (bx > 10 && bx < HW - 10) out2.push({ kind: 'silhouette', x: bx - 55 * k + j(), y: by - 200 * k + j(), w: 110 * k, h: 400 * k });
+  }
+  return out2;
+}
+function detectStep() {
+  if (useFake) {
+    DET.src = 'simulée';
+    if (now - DET.lastFace > 200) { DET.lastFace = now; ingest(fakeDetections()); }
+  } else if (window.MP) {
+    DET.src = 'MediaPipe';
+    if (now - DET.lastFace > 200) {
+      DET.lastFace = now;
+      try {
+        const r = MP.face.detect(cap);
+        ingest(r.detections.map((d) => ({ kind: 'visage', x: d.boundingBox.originX / 2, y: d.boundingBox.originY / 2, w: d.boundingBox.width / 2, h: d.boundingBox.height / 2,
+          score: d.categories?.[0]?.score, kp: (d.keypoints || []).length >= 4 ? d.keypoints.slice(0, 4).map((q) => [q.x * HW, q.y * HH]) : null })));
+      } catch (e) {}
+    }
+    if (MP.obj && now - DET.lastObj > 400) {
+      DET.lastObj = now;
+      try {
+        const r = MP.obj.detect(cap);
+        ingest(r.detections.map((d) => ({ kind: 'silhouette', x: d.boundingBox.originX / 2, y: d.boundingBox.originY / 2, w: d.boundingBox.width / 2, h: d.boundingBox.height / 2, score: d.categories?.[0]?.score })));
+      } catch (e) {}
+    }
+  } else DET.src = window.MP_ERR ? 'indisponible (' + window.MP_ERR.slice(0, 40) + ')' : 'chargement…';
+  for (let i = TARGETS.length - 1; i >= 0; i--) if (now - TARGETS[i].seen > 1500) TARGETS.splice(i, 1);
+  const f = freshTargets();
+  SENSE.faces = f.filter((T) => T.kind === 'visage').length;
+  SENSE.silhouettes = f.filter((T) => T.kind === 'silhouette').length;
+  SENSE.liveFaces = f.filter((T) => etat(T) === 'vivant').length;
+}
+// Géométrie de la cible pour l'effet en cours, en demi-résolution, dans l'image actuelle.
+function faceGeo() {
+  const T = PLAY.target, cx = T.rx - MV.camX, cy = T.ry - MV.camY, w = T.w, h = T.h;
+  const sil = T.kind === 'silhouette';
+  // Silhouette : la tête est en haut de la boîte.
+  const hx = cx, hy = sil ? cy - h * 0.38 : cy, hw = sil ? w * 0.45 : w, hh = sil ? h * 0.16 : h;
+  let eyes = [[hx - hw * 0.2, hy - hh * 0.1], [hx + hw * 0.2, hy - hh * 0.1]], mouth = [hx, hy + hh * 0.25];
+  if (T.kp && !sil) { eyes = [[cx + T.kp[0][0], cy + T.kp[0][1]], [cx + T.kp[1][0], cy + T.kp[1][1]]]; mouth = [cx + T.kp[3][0], cy + T.kp[3][1]]; }
+  return { cx, cy, w, h, hx, hy, hw, hh, eyes, mouth, sil };
+}
+// Poids doux dans l'ellipse de la cible (bord progressif).
+const ell = (x, y, cx, cy, rx, ry) => { const q = 1 - ((x - cx) / rx) ** 2 - ((y - cy) / ry) ** 2; return q > 0 ? Math.min(1, q * 2.5) : 0; };
+function boxLoop(G, rx, ry, fn) {
+  const x0 = Math.max(0, G.cx - rx | 0), x1 = Math.min(HW, G.cx + rx + 1 | 0), y0 = Math.max(0, G.cy - ry | 0), y1 = Math.min(HH, G.cy + ry + 1 | 0);
+  for (let y = y0; y < y1; y++) for (let x = x0; x < x1; x++) { const f = ell(x, y, G.cx, G.cy, rx, ry); if (f > 0) fn(x, y, y * HW + x, f); }
+}
+FX.push(
+  { id: 'fonte', n: 'Fonte', d: 'un visage ou une silhouette coule vers le bas, une seconde', fam: 'visage', need: 'visage', rare: true, amb: ['tamise', 'penombre_voix', 'rire_penombre', 'penombre_silence'], lvl: 3, p4: '< 1 ms (boîte du visage)', ms: 1500, where: 'cible',
+    f: (u, e, S, t) => { const G = faceGeo(), top = G.cy - G.h * 0.55; boxLoop(G, G.w * 0.6, G.h * 0.6, (x, y, i, f) => {
+      const drip = 0.35 + 0.65 * noise(x * 0.07 + SEED, t * 0.6), k = clamp((y - top) / (G.h * 1.1), 0, 1);
+      const v = bil(lcur, x + Math.sin(y * 0.3 + t * 4) * 0.6 * f * e, y - drip * k * G.h * 0.3 * e * f);
+      ldst[i] = clamp(v * (1 - 0.12 * f * e * k), 0, 255); }); } },
+  { id: 'grimace', n: 'Grimace', d: 'la bouche s’étire en sourire, les yeux grossissent', fam: 'visage', need: 'visage', rare: true, amb: ['rire_penombre', 'enjoue', 'penombre_voix'], lvl: 3, p4: '< 1 ms', ms: 1300, where: 'cible',
+    f: (u, e) => { const G = faceGeo(), M = G.mouth, rm = G.hw * 0.3, re = G.hw * 0.13; boxLoop({ cx: G.hx, cy: G.hy }, G.hw * 0.62, G.hh * 0.62, (x, y, i, f) => {
+      const gm = Math.exp(-(((x - M[0]) ** 2 + (y - M[1]) ** 2) / (rm * rm)));
+      let sx = M[0] + (x - M[0]) / (1 + 0.6 * e * gm), sy = y + gm * e * G.hh * 0.09 * ((x - M[0]) / (rm * 0.8)) ** 2;   // coins relevés
+      for (const E of G.eyes) { const ge = Math.exp(-(((x - E[0]) ** 2 + (y - E[1]) ** 2) / (re * re))); sx += (E[0] - sx) * 0.35 * e * ge; sy += (E[1] - sy) * 0.35 * e * ge; }
+      ldst[i] = lcur[i] + (bil(lcur, sx, sy) - lcur[i]) * f; }); } },
+  { id: 'tremble', n: 'Tremblement', d: 'le visage claque des dents : il vibre par tranches, une seconde', fam: 'visage', need: 'visage', rare: true, amb: ['penombre_silence', 'penombre_chuchote', 'vacille'], lvl: 2, p4: '< 1 ms', ms: 1100, where: 'cible',
+    f: (u, e) => { const G = faceGeo(), off = new Float32Array(HH); for (let y = 0; y < HH; y += 3) { const o = (rnd() - 0.5) * (3 + 5 * e); off[y] = off[y + 1] = off[y + 2] = o; }
+      const dy = (rnd() - 0.5) * 2 * e; boxLoop(G, G.w * 0.6, G.h * 0.6, (x, y, i, f) => { ldst[i] = lcur[i] + (bil(lcur, x + off[y] * f, y + dy * f) - lcur[i]) * f; }); } },
+  { id: 'yeux', n: 'Yeux noirs', d: 'les yeux deviennent deux trous noirs, moins d’une seconde', fam: 'visage', need: 'visage', rare: true, amb: ['penombre_silence', 'penombre_chuchote', 'noir'], lvl: 3, p4: '< 0,5 ms', ms: 900, where: 'cible',
+    f: (u, e) => { const G = faceGeo(), re = G.hw * 0.12; for (const E of G.eyes) for (let y = Math.max(0, E[1] - re * 2 | 0); y < Math.min(HH, E[1] + re * 3); y++) for (let x = Math.max(0, E[0] - re * 2 | 0); x < Math.min(HW, E[0] + re * 2); x++) {
+      const dy = y > E[1] ? (y - E[1]) * 0.6 : y - E[1], g = Math.exp(-(((x - E[0]) ** 2 + dy * dy) / (re * re))), i = y * HW + x;   // la tache coule un peu sous l'œil
+      ldst[i] = clamp(ldst[i] * (1 - 0.92 * g * Math.min(1, e)), 0, 255); } } },
+  { id: 'cri', n: 'Cri', d: 'le bas du visage s’allonge, la bouche s’ouvre en noir', fam: 'visage', need: 'visage', rare: true, amb: ['rire_penombre', 'penombre_voix', 'noir'], lvl: 4, p4: '< 1 ms', ms: 1400, where: 'cible',
+    f: (u, e) => { const G = faceGeo(), M = G.mouth; boxLoop({ cx: G.hx, cy: G.hy + G.hh * 0.1 }, G.hw * 0.62, G.hh * 0.75, (x, y, i, f) => {
+      const below = clamp((y - (G.hy - G.hh * 0.05)) / (G.hh * 0.2), 0, 1);
+      const sy = M[1] + (y - M[1]) / (1 + 0.45 * e * below * f);
+      let v = bil(lcur, x, sy);
+      const d = Math.exp(-(((x - M[0]) / (G.hw * 0.13)) ** 2) - (((y - M[1] - G.hh * 0.05 * e) / (G.hh * 0.07 * (1 + 1.6 * e))) ** 2));
+      ldst[i] = clamp(lcur[i] + (v * (1 - 0.8 * d * Math.min(1, e)) - lcur[i]) * f, 0, 255); }); } },
+  { id: 'visage_retard', n: 'Visage en retard', d: 'le visage arrive 0,6 s après la tête (rien sur une photo)', fam: 'visage', need: 'visage', rare: true, amb: ['penombre_voix', 'enjoue', 'tamise'], lvl: 2, p4: '< 0,5 ms', ms: 2500, where: 'cible',
+    f: (u, e) => { const G = faceGeo(), o = old(600); boxLoop(G, G.w * 0.6, G.h * 0.6, (x, y, i, f) => { ldst[i] = lcur[i] + (oAt(o, x, y, i) - lcur[i]) * 0.85 * Math.min(1, e) * f; }); } },
+);
+const FX_BY = Object.fromEntries(FX.map((f, i) => [f.id, i]));
+
+// =====================================================================
+// 5. GLITCHS VHS (plein cadre, appliqués à l'image finale, courts)
+// =====================================================================
+const GLITCHES = [
+  { id: 'tete', n: 'Tête de lecture', d: 'bande de bruit en bas de l’image, lignes déchirées', ms: 700, lvl: 1, p4: '< 0,5 ms' },
+  { id: 'dropout', n: 'Dropouts', d: 'traits blancs de bande abîmée', ms: 500, lvl: 1, p4: '< 0,2 ms' },
+  { id: 'pli', n: 'Pli de bande', d: 'une bande écrasée et surexposée glisse', ms: 900, lvl: 2, p4: '< 0,5 ms' },
+  { id: 'synchro', n: 'Perte de synchro', d: 'le bas de l’image se déchire en biais', ms: 350, lvl: 2, p4: '< 0,5 ms' },
+  { id: 'gel', n: 'Arrêt sur image', d: 'l’image se fige une fraction de seconde', ms: 300, lvl: 2, p4: '1 copie' },
+  { id: 'saut', n: 'Saut vertical', d: 'l’image roule une fois avec sa barre noire', ms: 450, lvl: 3, p4: '< 0,5 ms' },
+  { id: 'revele', n: 'Révélation', d: 'pendant le glitch, l’effet en cours se montre 2,5× plus fort', ms: 260, lvl: 4, p4: 'coût de l’effet' },
+];
+const GL_BY = Object.fromEntries(GLITCHES.map((g, i) => [g.id, i]));
+const GL = { i: -1, t0: 0, ms: 0, force: 1, fr: null, y0: 0 };
+function glitch(id, force = 1, ms) {
+  const k = typeof id === 'number' ? id : GL_BY[id]; if (k === undefined) return false;
+  GL.i = k; GL.t0 = now; GL.ms = ms || GLITCHES[k].ms; GL.force = clamp(force, 0.2, 2); GL.fr = null; GL.y0 = rnd() * H;
+  emit('glitch', { id: GLITCHES[k].id, force: GL.force });
+  return true;
+}
+function applyGlitch() {
+  if (GL.i < 0) return;
+  const u = (now - GL.t0) / GL.ms; if (u >= 1) { GL.i = -1; return; }
+  const f = GL.force, id = GLITCHES[GL.i].id, row = new Uint8Array(W);
+  const shiftRow = (y, s, noiseAmp) => { const o = y * W; for (let x = 0; x < W; x++) row[x] = out[o + clamp(x - s, 0, W - 1)]; for (let x = 0; x < W; x++) out[o + x] = clamp(row[x] + (noiseAmp ? (rnd() - 0.5) * noiseAmp : 0), 0, 255); };
+  if (id === 'tete') {
+    const hb = 8 + (14 * f + 6 * rnd()) | 0;
+    for (let y = H - hb; y < H; y++) shiftRow(y, ((rnd() - 0.5) * (16 + 40 * f)) | 0, 90 * f);
+    if (rnd() < 0.4) { const y = H - hb - 1; for (let x = 0; x < W; x++) out[y * W + x] = 220; }
+  } else if (id === 'dropout') {
+    const n = 3 + (8 * f * rnd()) | 0;
+    for (let k = 0; k < n; k++) { const y = rnd() * H | 0, x0 = rnd() * W | 0, L = 10 + rnd() * 160 * f; for (let x = x0; x < Math.min(W, x0 + L); x++) { const a = 1 - (x - x0) / L; out[y * W + x] = clamp(out[y * W + x] + (240 - out[y * W + x]) * a, 0, 255); } }
+  } else if (id === 'pli') {
+    const h = 16 + 30 * f, y0 = (GL.y0 + u * 120) % (H - h);
+    const src = out.slice((y0 | 0) * W, Math.min(H, (y0 + h * 2) | 0) * W);
+    for (let y = y0 | 0; y < Math.min(H, y0 + h); y++) {
+      const sy = Math.min(((y - y0) * 2) | 0, src.length / W - 1), o = y * W;
+      for (let x = 0; x < W; x++) out[o + x] = clamp(src[sy * W + x] + 26 * f + (rnd() - 0.5) * 30, 0, 255);
+    }
+    const ye = Math.min(H - 1, (y0 + h) | 0); for (let x = 0; x < W; x++) out[ye * W + x] = clamp(out[ye * W + x] + (rnd() - 0.3) * 160, 0, 255);
+  } else if (id === 'synchro') {
+    const y0 = (GL.y0 * 0.6) | 0, k = 0.25 * f;
+    for (let y = y0; y < H; y++) shiftRow(y, ((y - y0) * k + (rnd() - 0.5) * 4) | 0, 0);
+    for (let x = 0; x < W; x++) out[y0 * W + x] = 230;
+  } else if (id === 'gel') {
+    if (!GL.fr) GL.fr = out.slice();
+    const j = (rnd() < 0.5 ? 1 : 0);
+    for (let y = 0; y < H; y++) { const sy = clamp(y - j, 0, H - 1); out.set(GL.fr.subarray(sy * W, sy * W + W), y * W); }
+    const by = (u * H * 1.5) % H | 0; for (let y = by; y < Math.min(H, by + 6); y++) shiftRow(y, ((rnd() - 0.5) * 20) | 0, 80);
+  } else if (id === 'saut') {
+    const off = (u * H) | 0, cp = out.slice();
+    for (let y = 0; y < H; y++) { const sy = (y - off + H) % H; out.set(cp.subarray(sy * W, sy * W + W), y * W); }
+    for (let y = off - 6; y < off + 6; y++) if (y >= 0 && y < H) out.fill(0, y * W, y * W + W);
+  } else if (id === 'revele') {
+    const y0 = (GL.y0 * 0.8) | 0; for (let y = y0; y < Math.min(H, y0 + 40); y++) shiftRow(y, ((rnd() - 0.5) * 10) | 0, 30);
+  }
+}
+
+// =====================================================================
+// 6. LECTURE D'UN EFFET
+// =====================================================================
+const PLAY = { on: false, i: 0, t0: 0, ms: 0, gain: 1, fade: 1, fading: false, room: [0, 0], img: [0, 0], st: {} };
+let lastFx = -1;
+function pickSpot(where) {
+  // Retourne un point demi-résolution.
+  if (where === 'centre') return [HW / 2 + (rnd() - 0.5) * 40, HH / 2 + (rnd() - 0.5) * 30];
+  if (where === 'bord') { const l = rnd() < 0.5; return [l ? 40 : HW - 40, HH * (0.3 + 0.4 * rnd())]; }
+  if (where === 'personne' && SENSE.fgArea > 0.01) {
+    let sx = 0, sy = 0, s = 0; for (let y = 0, i = 0; y < HH; y += 2, i = y * HW) for (let x = 0; x < HW; x += 2) { const f = fg[y * HW + x]; sx += x * f; sy += y * f; s += f; }
+    if (s > 0) return [sx / s, sy / s];
+  }
+  if (Array.isArray(where)) return [where[0] * HW, where[1] * HH];
+  // sombre (défaut) : une cellule au hasard parmi les 140 plus sombres, bord exclu.
+  const c = [];
+  for (let y = 3; y < GRID_H - 3; y++) for (let x = 3; x < GRID_W - 3; x++) c.push([grid[y * GRID_W + x], x, y]);
+  c.sort((a, b) => a[0] - b[0]);
+  const p = c[Math.floor(rnd() * Math.min(140, c.length))];
+  return [(p[1] + 0.5) / GRID_W * HW, (p[2] + 0.5) / GRID_H * HH];
+}
+function play(id, opts = {}) {
+  const k = typeof id === 'number' ? ((id % FX.length) + FX.length) % FX.length : FX_BY[id];
+  if (k === undefined) return false;
+  const fx = FX[k];
+  SEED = rnd() * 1000;
+  lastFx = k;
+  let s, target = null;
+  if (fx.need === 'visage') {
+    // opts.target : 'visage', 'silhouette', 'vivant', 'image' (photo, tableau) ou 'any'
+    target = targetFor(opts.target || 'any');
+    if (!target) return false;
+    s = [target.rx - MV.camX, target.ry - MV.camY];
+  } else s = pickSpot(opts.where || fx.where || 'sombre');
+  Object.assign(PLAY, { on: true, i: k, t0: now, ms: opts.ms || fx.ms, gain: opts.gain ?? (0.55 + 0.75 * ALT.level), fade: 1, fading: false, st: {}, target, img: s, room: [s[0] + MV.camX, s[1] + MV.camY], comp0: [camE(), camEY()] });
+  lastFx = k;
+  emit('start', { id: fx.id, gain: PLAY.gain, ms: PLAY.ms, target: target ? { kind: target.kind, etat: etat(target) } : null });
+  return true;
+}
+function stop(fast) { if (!PLAY.on) return; if (fast) { PLAY.on = false; deltaOn = false; emit('end', { id: FX[PLAY.i].id, aborted: true }); } else PLAY.fading = true; }
+function anchor() {
+  // Point d'ancrage : fixe dans la pièce si le suivi est actif, fixe à l'écran sinon.
+  if (PLAY.target) return [PLAY.target.rx - MV.camX, PLAY.target.ry - MV.camY];
+  return COMP ? [PLAY.room[0] - MV.camX, PLAY.room[1] - MV.camY] : PLAY.img;
+}
+function fxStep(dt) {
+  if (!PLAY.on) { deltaOn = false; return; }
+  const fx = FX[PLAY.i], u = (now - PLAY.t0) / PLAY.ms;
+  if (PLAY.fading) PLAY.fade = Math.max(0, PLAY.fade - dt * FX_EVERY / 350);
+  if (u >= 1 || (PLAY.fading && PLAY.fade <= 0)) { PLAY.on = false; deltaOn = false; emit('end', { id: fx.id, aborted: PLAY.fading }); return; }
+  const reveal = GL.i >= 0 && GLITCHES[GL.i].id === 'revele' ? 2.5 : 1;
+  const e = Math.min(1.5 * reveal, env(u) * PLAY.gain * PLAY.fade * reveal), t = now * 0.001;
+  const t0 = performance.now();
+  lcur = hist[(hi - 1 + HIST) % HIST];
+  ldst.set(lcur);
+  fx.f(u, e, anchor(), t, PLAY.st);
+  // Écart publié comme dans fx.c : les petites différences sont adoucies, les grandes passent entières.
+  for (let i = 0; i < HN; i++) { const df = ldst[i] - lcur[i], ad = df < 0 ? -df : df; dl[i] = (df * Math.min(256, 150 + ad * 8)) >> 8; }
+  deltaOn = true;
+  fxMs = fxMs * 0.8 + (performance.now() - t0) * 0.2;
+}
+function fits(id) {
+  const fx = FX[typeof id === 'number' ? id : FX_BY[id]]; if (!fx) return false;
+  switch (fx.need) {
+    case 'sombre': return SENSE.darkRatio >= 0.25;
+    case 'immobile': return MV.still_ms >= 2500;
+    case 'mouvement': return MV.moved_ms < 4000;
+    case 'personne': return SENSE.sceneMotion > 0.015;
+    case 'visage': return !!targetFor('any');
+    default: return true;
+  }
+}
+
+// =====================================================================
+// 7. INTERFACE POUR LA SCÉNARISATION (voir INTERFACE.md)
+// =====================================================================
+const listeners = [];
+function emit(type, data) { for (const l of listeners) try { l(type, data); } catch (e) {} }
+const ALT = window.ALT = {
+  level: 0.5,
+  effects: FX.map(({ f, ...m }) => m),
+  glitches: GLITCHES.map((g) => ({ ...g })),
+  sense: SENSE,
+  play, stop, glitch, fits,
+  // Cibles détectées (visages, silhouettes), coordonnées en fraction de l'image.
+  targets: () => freshTargets().map((T) => ({ id: T.id, kind: T.kind, etat: etat(T), live: +T.live.toFixed(2),
+    x: (T.rx - MV.camX) / HW, y: (T.ry - MV.camY) / HH, w: T.w / HW, h: T.h / HH })),
+  playing: () => PLAY.on ? { id: FX[PLAY.i].id, u: (now - PLAY.t0) / PLAY.ms } : null,
+  on: (fn) => listeners.push(fn),
+};
+
+// =====================================================================
+// 8. MODE AUTO (simulation grossière d'une scénarisation, pour juger sans les noms)
+// =====================================================================
+const AUTO = { on: false, next: 0, recent: [], lastRare: -1e9 };
+function autoStep(dt) {
+  if (!AUTO.on) return;
+  const L = ALT.level;
+  if (!PLAY.on && now > AUTO.next) {
+    // Effets « rares » (visage, validés par Tom à condition d'être rares) : un au plus toutes les 3 minutes.
+    const pool = FX.map((f, i) => i).filter((i) => !AUTO.recent.includes(i) && fits(i) && FX[i].lvl <= 1 + Math.ceil(L * 3.2) && (!FX[i].rare || now - AUTO.lastRare > 180000));
+    if (pool.length) {
+      const k = pool[Math.floor(rnd() * pool.length)];
+      if (rnd() < 0.3 + 0.4 * L) glitch(rnd() < 0.5 ? 'synchro' : 'tete', 0.6 + L * 0.6);   // le glitch couvre l'arrivée
+      play(k);
+      if (FX[k].rare) AUTO.lastRare = now;
+      AUTO.recent.push(k); if (AUTO.recent.length > 5) AUTO.recent.shift();
+      AUTO.next = now + PLAY.ms + 4000 + (1 - L) * 12000 * (0.6 + rnd());
+    } else AUTO.next = now + 2000;
+  }
+  // Glitchs isolés, plus fréquents quand le niveau monte. Révélation seulement sur un effet en cours.
+  const rate = (0.015 + 0.12 * L * L) * dt / 1000;
+  if (GL.i < 0 && rnd() < rate) {
+    const cand = PLAY.on && L > 0.5 && rnd() < 0.35 ? 'revele' : ['tete', 'dropout', 'pli', 'synchro', 'gel', 'saut'][Math.floor(rnd() * (L > 0.6 ? 6 : 4))];
+    glitch(cand, 0.5 + L);
+  }
+}
+
+// =====================================================================
+// 9. CAPTURE (webcam ou pièce synthétique)
+// =====================================================================
+function buildFakeRoom() {
+  const c = document.createElement('canvas'); c.width = 1500; c.height = 820; const g = c.getContext('2d');
+  const gr = g.createLinearGradient(0, 0, 0, 600); gr.addColorStop(0, '#707070'); gr.addColorStop(1, '#4c4c4c'); g.fillStyle = gr; g.fillRect(0, 0, 1500, 600);
+  for (let x = 0; x < 1500; x += 34) { g.fillStyle = x % 68 ? 'rgba(0,0,0,.05)' : 'rgba(255,255,255,.04)'; g.fillRect(x, 0, 17, 600); }   // papier peint
+  g.fillStyle = '#4a4a4a'; g.fillRect(0, 600, 1500, 220);
+  for (let x = 0; x < 1500; x += 90) { g.fillStyle = '#242424'; g.fillRect(x, 600, 2, 220); }
+  g.fillStyle = '#3a3a3a'; g.fillRect(0, 590, 1500, 12);                                    // plinthe
+  g.fillStyle = '#6e6e6e'; g.fillRect(170, 150, 190, 455); g.fillStyle = '#2a2a2a'; g.fillRect(185, 165, 160, 440);  // porte ouverte sur le noir
+  g.fillStyle = '#d0d0d0'; g.fillRect(940, 140, 230, 250); g.fillStyle = '#585858'; g.fillRect(1050, 140, 10, 250); g.fillRect(940, 260, 230, 10);   // fenêtre
+  g.fillStyle = '#383838'; g.fillRect(520, 330, 220, 270); g.fillStyle = '#4a4a4a'; for (let y = 360; y < 600; y += 60) g.fillRect(530, y, 200, 6);         // meuble
+  g.fillStyle = '#3a3a3a'; g.fillRect(785, 180, 110, 140); g.fillStyle = '#5a5a5a'; g.fillRect(795, 190, 90, 120);   // portrait encadré
+  g.fillStyle = '#9a9a9a'; g.beginPath(); g.ellipse(840, 248, 28, 38, 0, 0, 6.283); g.fill();
+  g.fillStyle = '#4a4a4a'; g.beginPath(); g.ellipse(840, 300, 40, 18, 0, 0, 6.283); g.fill();
+  g.fillStyle = '#222'; g.beginPath(); g.ellipse(827, 240, 5, 3, 0, 0, 6.283); g.ellipse(853, 240, 5, 3, 0, 0, 6.283); g.fill();
+  g.fillStyle = '#555'; g.fillRect(831, 266, 18, 3); g.fillStyle = '#7a7a7a'; g.fillRect(838, 248, 3, 10);
+  g.fillStyle = '#3d3d3d'; g.fillRect(430, 120, 50, 60);
+  const rg = g.createRadialGradient(1500, 500, 50, 1500, 500, 520); rg.addColorStop(0, 'rgba(0,0,0,.6)'); rg.addColorStop(1, 'rgba(0,0,0,0)'); g.fillStyle = rg; g.fillRect(900, 0, 600, 820);   // coin sombre
+  const rg2 = g.createRadialGradient(0, 700, 30, 0, 700, 420); rg2.addColorStop(0, 'rgba(0,0,0,.55)'); rg2.addColorStop(1, 'rgba(0,0,0,0)'); g.fillStyle = rg2; g.fillRect(0, 280, 450, 540);
+  const id = g.getImageData(0, 0, 1500, 820), d = id.data;            // texture fine (crépi)
+  for (let i = 0; i < d.length; i += 4) { const n = (Math.random() - 0.5) * 14; d[i] += n; d[i + 1] += n; d[i + 2] += n; }
+  g.putImageData(id, 0, 0);
+  return c;
+}
+function grabFake() {
+  const t = (now - FAKE.t0) / 1000;
+  let cx = 420, cy = 190;
+  if (FAKE.move) { cx += 230 * Math.sin(t * 0.13) + 50 * Math.sin(t * 0.41); cy += 45 * Math.sin(t * 0.11); }
+  cx += (noise(t * 1.3) - 0.5) * 8; cy += (noise(t * 1.3, 9) - 0.5) * 6;     // tremblement de la main
+  FAKE.cx = cx; FAKE.cy = cy;          // vraie position, pour vérifier le suivi
+  capCtx.drawImage(fakeRoom, cx, cy, 800, 469, 0, 0, W, H);
+  if (FAKE.person) {
+    const px0 = ((t * 70) % 1900) - 200, k = W / 800;                       // quelqu'un traverse la pièce
+    const X = (px0 - cx) * k, Yp = (600 - cy) * k;
+    capCtx.save(); capCtx.filter = 'blur(3px)'; capCtx.fillStyle = '#262626';
+    capCtx.beginPath(); capCtx.ellipse(X, Yp - 190 * k, 48 * k, 150 * k, 0, 0, 6.283); capCtx.fill();
+    capCtx.beginPath(); capCtx.arc(X + 3 * Math.sin(t * 3), Yp - 370 * k, 30 * k, 0, 6.283); capCtx.fill();
+    capCtx.filter = 'blur(1px)'; capCtx.fillStyle = '#4a4a4a';                        // un visage pâle, de face
+    capCtx.beginPath(); capCtx.ellipse(X + 3 * Math.sin(t * 3), Yp - 368 * k, 20 * k, 26 * k, 0, 0, 6.283); capCtx.fill();
+    capCtx.fillStyle = '#111'; capCtx.beginPath(); capCtx.arc(X + 3 * Math.sin(t * 3) - 8 * k, Yp - 375 * k, 3.5 * k, 0, 6.283); capCtx.arc(X + 3 * Math.sin(t * 3) + 8 * k, Yp - 375 * k, 3.5 * k, 0, 6.283); capCtx.fill();
+    capCtx.restore();
+  }
+}
+function grab() {
+  if (useFake) { grabFake(); if (FAKE.dim) { capCtx.fillStyle = FAKE.dim > 0 ? 'rgba(0,0,0,' + Math.min(1, FAKE.dim) + ')' : 'rgba(255,255,255,' + (-FAKE.dim) + ')'; capCtx.fillRect(0, 0, W, H); } }
+  else {
+    const v = video.elt, vw = v.videoWidth, vh = v.videoHeight, r = W / H;
+    let sw = vw, sh = vh; if (vw / vh > r) sw = vh * r; else sh = vw / r;
+    capCtx.drawImage(v, (vw - sw) / 2, (vh - sh) / 2, sw, sh, 0, 0, W, H);
+  }
+  const d = capCtx.getImageData(0, 0, W, H).data;
+  for (let i = 0, p = 0; i < N; i++, p += 4) {
+    let l = (77 * d[p] + 150 * d[p + 1] + 29 * d[p + 2]) >> 8;
+    if (useFake) { rng ^= rng << 13; rng ^= rng >>> 17; rng ^= rng << 5; l += ((rng & 15) - 7); l = l < 0 ? 0 : l > 255 ? 255 : l; }   // bruit capteur
+    Y[i] = l;
+  }
+}
+async function tryLockExposure() {
+  try {
+    const track = video.elt.srcObject?.getVideoTracks?.()[0], caps = track?.getCapabilities?.() || {}, adv = [];
+    if (caps.exposureMode?.includes('manual')) adv.push({ exposureMode: 'manual' });
+    if (caps.whiteBalanceMode?.includes('manual')) adv.push({ whiteBalanceMode: 'manual' });
+    if (adv.length) await track.applyConstraints({ advanced: adv });
+  } catch (e) {}
+}
+
+// =====================================================================================================
+// PROTOTYPE WEB DU FIRMWARE v0.1 — ce qui suit relie les morceaux comme main.c, render.c, hud.c, input.c
+// et synth.c le font sur la carte. Au-dessus : le labo des altérations (image, effets, visages, glitchs),
+// à peine retouché. Les autres blocs : le chef d'orchestre (chef.js, parité C) et le moteur son du labo son.
+// =====================================================================================================
+// ---------- petit socle sans bibliothèque (revue du 04/12 : p5 retiré, le fichier ne dépend plus d'aucun CDN) ----------
+// millis, deltaTime, noise() : les seuls services de p5 que le code utilisait. noise() reprend le principe du bruit de p5
+// (bruit de valeurs, interpolation cosinus, 4 octaves, atténuation 0,5), donc les effets gardent leurs réglages.
+const T0 = performance.now();
+let deltaTime = 33.3;
+const millis = () => performance.now() - T0;
+const NOISE = (() => { let z = 0x6b43a9b5; const t = new Float32Array(4096); for (let i = 0; i < 4096; i++) { z ^= z << 13; z >>>= 0; z ^= z >>> 17; z ^= z << 5; z >>>= 0; t[i] = z / 4294967296; } return t; })();
+const ncos = (i) => 0.5 * (1 - Math.cos(i * Math.PI));
+function noise(x, y = 0, z = 0) {
+  if (x < 0) x = -x; if (y < 0) y = -y; if (z < 0) z = -z;
+  let xi = Math.floor(x), yi = Math.floor(y), zi = Math.floor(z), xf = x - xi, yf = y - yi, zf = z - zi, r = 0, amp = 0.5;
+  for (let o = 0; o < 4; o++) {
+    let of = xi + (yi << 4) + (zi << 8);
+    const rxf = ncos(xf), ryf = ncos(yf);
+    let n1 = NOISE[of & 4095]; n1 += rxf * (NOISE[(of + 1) & 4095] - n1);
+    let n2 = NOISE[(of + 16) & 4095]; n2 += rxf * (NOISE[(of + 17) & 4095] - n2); n1 += ryf * (n2 - n1);
+    of += 256;
+    n2 = NOISE[of & 4095]; n2 += rxf * (NOISE[(of + 1) & 4095] - n2);
+    let n3 = NOISE[(of + 16) & 4095]; n3 += rxf * (NOISE[(of + 17) & 4095] - n3); n2 += ryf * (n3 - n2);
+    n1 += ncos(zf) * (n2 - n1);
+    r += n1 * amp; amp *= 0.5;
+    xi <<= 1; xf *= 2; yi <<= 1; yf *= 2; zi <<= 1; zf *= 2;
+    if (xf >= 1) { xi++; xf--; } if (yf >= 1) { yi++; yf--; } if (zf >= 1) { zi++; zf--; }
+  }
+  return r;
+}
+function background() { scrCtx.globalAlpha = 1; scrCtx.fillStyle = '#000'; scrCtx.fillRect(0, 0, SW, SH); }
+
+const SW = 1024, SH = 600, SC = SW / W;                  // écran EK79007, viseur ×1,6
+const VITE = Math.max(1, +P.get('vite') || 1);
+const GC = { GAMMA: 0.55, LIGHT_BANISH: 138, EMF_BEEP_MIN: 0.16, BEEP_MAX: 950, BEEP_MIN: 95, EMF_GAUGE_RED: 0.65, EMF_GRAIN: 0.6,
+  EMF_ROLL: 0.85, DIR_INIT_EMF: 0.05, VISION_ON_GLITCH_MS: 320, BANISHED_GLITCH_MS: 350, BANISHED_FLASH_MS: 120, OUTLINE_GAIN: 6, EDG_ALPHA: 0.85 };
+const FILTRES = ['STD', 'IR', 'NEG'];
+const G = { started: false, boot: -1, vision: false, filter: 0, outline: false, audioOn: true, micOn: true, service: false,
+  emf: GC.DIR_INIT_EMF, glitchMs: 0, flashMs: 0, roll: 0, camStill: 0, finger: false, vite: VITE, micOk: false, micMsg: '',
+  camMsg: '', help: true, fps: 30, lumaPrev: 0, lastR: null, fakeLight: 1 };
+const FAKE_LIGHTS = [{ n: 'allumée', a: -0.55 }, { n: 'pénombre', a: 0 }, { n: 'noir', a: 0.93 }, { n: 'bougie', a: 0.35, vac: true }];
+FAKE.dim = 0;
+
+// ---------- courbe de la vision fantôme (render.c build_lut) : gamma 0,55 puis contraste du prototype ----------
+let lutKey = '';
+function buildLUT() {
+  const k = G.filter + ':' + GC.GAMMA; if (k === lutKey) return; lutKey = k;
+  for (let i = 0; i < 256; i++) {
+    let v = Math.pow(i / 255, GC.GAMMA);
+    v = G.filter === 2 ? clamp((1 - v - 0.5) * 1.65 + 0.5, 0, 1) * 0.92 : clamp((v - 0.5) * 1.70 + 0.5, 0, 1) * 0.88;
+    LUT[i] = Math.round(v * 255);
+  }
+}
+const VIG = new Uint16Array(N);          // vignettage du firmware (1 − 0,8 u), 0..256
+const EDGE = new Uint8Array(HN);
+const RGBT = [new Uint8Array(768), new Uint8Array(768)];   // [ligne normale, ligne de scanline] × (r,g,b) par niveau
+let vc, vctx, scrCtx;
+
+// ---------- son du firmware (synth.c) : bourdonnement, bip EMF, bannissement, démarrage ----------
+let AC = null, humG = null;
+function synthInit() {
+  try { AC = new (window.AudioContext || window.webkitAudioContext)(); AC.resume(); } catch (e) { AC = null; return; }
+  const o = AC.createOscillator(), lp = AC.createBiquadFilter(); humG = AC.createGain();
+  o.type = 'sawtooth'; o.frequency.value = 50; lp.type = 'lowpass'; lp.frequency.value = 350; lp.Q.value = 1.12; humG.gain.value = 0;
+  o.connect(lp).connect(humG).connect(AC.destination); o.start();
+}
+function noiseSrc(sec) {
+  const b = AC.createBuffer(1, Math.ceil(AC.sampleRate * sec), AC.sampleRate), d = b.getChannelData(0);
+  for (let i = 0; i < d.length; i++) d[i] = Math.random() * 2 - 1;
+  const s = AC.createBufferSource(); s.buffer = b; return s;
+}
+function beep(l) {
+  if (!AC) return;
+  const o = AC.createOscillator(), g = AC.createGain(), t = AC.currentTime, g0 = 0.03 + l * 0.05;
+  o.type = 'square'; o.frequency.value = 1100 + l * 900 + (Math.random() - 0.5) * 80;
+  g.gain.setValueAtTime(g0, t); g.gain.exponentialRampToValueAtTime(0.001, t + 0.045);
+  o.connect(g).connect(AC.destination); o.start(t); o.stop(t + 0.055);
+  if (G.micOk) SONLAB.masquer(130);        // le haut-parleur s'entend dans le micro : le bip ne doit pas passer pour une voix
+}
+function banishSound() {
+  if (!AC) return;
+  const o = AC.createOscillator(), g = AC.createGain(), t = AC.currentTime;
+  o.type = 'sawtooth'; o.frequency.setValueAtTime(900, t); o.frequency.exponentialRampToValueAtTime(140, t + 0.35);
+  g.gain.setValueAtTime(0.12, t); g.gain.exponentialRampToValueAtTime(0.001, t + 0.38);
+  o.connect(g).connect(AC.destination); o.start(t); o.stop(t + 0.4);
+  if (G.micOk) SONLAB.masquer(550);
+}
+function bootSound() {
+  if (!AC) return;
+  const t = AC.currentTime, T = 2.8, TS = 0.95;
+  const o = AC.createOscillator(), og = AC.createGain();          // relais
+  o.type = 'square'; o.frequency.setValueAtTime(90, t); o.frequency.exponentialRampToValueAtTime(40, t + 0.06);
+  og.gain.setValueAtTime(0.25, t); og.gain.exponentialRampToValueAtTime(0.001, t + 0.08); o.connect(og).connect(AC.destination); o.start(t); o.stop(t + 0.1);
+  const n1 = noiseSrc(T), hp = AC.createBiquadFilter(), g1 = AC.createGain();   // souffle de bande
+  hp.type = 'highpass'; hp.frequency.value = 1800;
+  g1.gain.setValueAtTime(0, t); g1.gain.linearRampToValueAtTime(0.05, t + 0.3); g1.gain.setValueAtTime(0.05, t + T - 0.02); g1.gain.linearRampToValueAtTime(0, t + T);
+  n1.connect(hp).connect(g1).connect(AC.destination); n1.start(t);
+  const n2 = noiseSrc(T), bp = AC.createBiquadFilter(), g2 = AC.createGain();   // crissement qui monte, coupure nette
+  bp.type = 'bandpass'; bp.Q.value = 14;
+  bp.frequency.setValueAtTime(1100, t + TS); bp.frequency.linearRampToValueAtTime(2600, t + TS + 0.5); bp.frequency.linearRampToValueAtTime(1700, t + TS + 0.8);
+  bp.frequency.exponentialRampToValueAtTime(5200, t + T - 0.03);
+  g2.gain.setValueAtTime(0, t + TS); g2.gain.linearRampToValueAtTime(2.2, t + TS + 0.25); g2.gain.linearRampToValueAtTime(1.2, t + TS + 0.7);
+  g2.gain.linearRampToValueAtTime(4.5, t + T - 0.04); g2.gain.linearRampToValueAtTime(0, t + T);
+  n2.connect(bp).connect(g2).connect(AC.destination); n2.start(t);
+}
+
+// ---------- police 5×7 du HUD (hud.c), colonnes, bit 0 en haut ----------
+const FONT = { '+': [8, 8, 62, 8, 8], '0': [62, 81, 73, 69, 62], '1': [0, 66, 127, 64, 0], '2': [66, 97, 81, 73, 70], '3': [33, 65, 69, 75, 49], '4': [24, 20, 18, 127, 16],
+  '5': [39, 69, 69, 69, 57], '6': [60, 74, 73, 73, 48], '7': [1, 113, 9, 5, 3], '8': [54, 73, 73, 73, 54], '9': [6, 73, 73, 41, 30], A: [126, 17, 17, 17, 126], B: [127, 73, 73, 73, 54],
+  C: [62, 65, 65, 65, 34], D: [127, 65, 65, 34, 28], E: [127, 73, 73, 73, 65], F: [127, 9, 9, 9, 1], G: [62, 65, 73, 73, 122], H: [127, 8, 8, 8, 127], I: [0, 65, 127, 65, 0],
+  J: [32, 64, 65, 63, 1], K: [127, 8, 20, 34, 65], L: [127, 64, 64, 64, 64], M: [127, 2, 12, 2, 127], N: [127, 4, 8, 16, 127], O: [62, 65, 65, 65, 62], P: [127, 9, 9, 9, 6],
+  Q: [62, 65, 81, 33, 94], R: [127, 9, 25, 41, 70], S: [70, 73, 73, 73, 49], T: [1, 1, 127, 1, 1], U: [63, 64, 64, 64, 63], V: [31, 32, 64, 32, 31], W: [63, 64, 56, 64, 63],
+  X: [99, 20, 8, 20, 99], Y: [7, 8, 112, 8, 7], Z: [97, 81, 73, 69, 67], ':': [0, 54, 54, 0, 0], '.': [0, 96, 96, 0, 0], '[': [0, 127, 65, 65, 0], ']': [0, 65, 65, 127, 0],
+  '|': [0, 0, 127, 0, 0], '-': [8, 8, 8, 8, 8], '/': [32, 16, 8, 4, 2], '<': [8, 20, 34, 65, 0], '>': [0, 65, 34, 20, 8], '%': [35, 19, 8, 100, 98], '=': [20, 20, 20, 20, 20],
+  ',': [0, 80, 48, 0, 0], '(': [0, 28, 34, 65, 0], ')': [0, 65, 34, 28, 0] };
+const CW = 6, K = 2;
+const S = (v) => v * SC;
+const plain = (s) => s.normalize('NFD').replace(/[̀-ͯ]/g, '').toUpperCase();
+function hrect(c, x, y, w, h, col, a) { c.globalAlpha = Math.min(1, a / 256); c.fillStyle = col; c.fillRect(Math.round(x), Math.round(y), Math.round(w), Math.round(h)); }
+function htext(c, x, y, t, col, a, k = K) {
+  c.globalAlpha = Math.min(1, a / 256); c.fillStyle = col; x = Math.round(x); y = Math.round(y);
+  for (const ch of plain(t)) { const g = FONT[ch]; if (g) for (let cx = 0; cx < 5; cx++) for (let cy = 0; cy < 7; cy++) if (g[cx] >> cy & 1) c.fillRect(x + cx * k, y + cy * k, k, k); x += CW * k; }
+  c.globalAlpha = 1;
+}
+const twidth = (t, k = K) => t.length * CW * k;
+
+// ---------- boutons (input.c, colonne à gauche comme la v0.1) ----------
+const BTN = [['STD', 12, 26], ['IR', 44, 26], ['NEG', 76, 26], ['EDG', 108, 26], ['GHOST', 148, 30], ['SND', 298, 28], ['MIC', 334, 28]];
+const BTN_W = 60, BTN_X = 8;
+function btnActive(i) {
+  switch (i) { case 0: case 1: case 2: return G.vision && G.filter === i; case 3: return G.vision && G.outline; case 4: return G.vision; case 5: return G.audioOn; default: return G.micOn && G.micOk; }
+}
+function press(i) {
+  if (i <= 2) { G.filter = i; setVision(true); }
+  else if (i === 3) { if (G.vision) G.outline = !G.outline; else { G.outline = true; setVision(true); } }
+  else if (i === 4) setVision(!G.vision);
+  else if (i === 5) setAudio(!G.audioOn);
+  else setMic(!G.micOn);
+}
+const FG = [];
+function finger(x, y) {
+  const l = FG[FG.length - 1];
+  if (l && Math.hypot(x - l.x, y - l.y) < 10 && now - l.t < 200) return;
+  if (FG.length >= 60) FG.shift();
+  FG.push({ x, y, r: 20 * (0.85 + 0.3 * Math.random()), a: Math.random() * 6.2832, t: now });
+}
+const INP = { was: false, onUi: false, taps: 0, lastTap: 0 };
+function inputPoint(down, x, y) {
+  if (down && !INP.was) {
+    INP.onUi = false;
+    if (x <= 72 && y >= 196 && y <= 280) {                      // 5 appuis = mode service (creux entre GHOST et SND)
+      INP.taps = now - INP.lastTap < 600 ? INP.taps + 1 : 1; INP.lastTap = now;
+      if (INP.taps >= 5) { G.service = !G.service; INP.taps = 0; }
+      INP.onUi = true;
+    }
+    for (let i = 0; i < BTN.length && !INP.onUi; i++)
+      if (x >= BTN_X - 6 && x <= BTN_X + BTN_W + 6 && y >= BTN[i][1] && y <= BTN[i][1] + BTN[i][2]) { press(i); INP.onUi = true; }
+  }
+  if (down && !INP.onUi && G.vision && x > BTN_X + BTN_W + 4) finger(x, y);
+  INP.was = down; G.finger = down;
+}
+
+// ---------- chef d'orchestre (main.c, s_chef_on) ----------
+let chefSeed = (Date.now() ^ (Math.random() * 1e9)) >>> 0;
+const chefRnd = () => { chefSeed ^= chefSeed << 13; chefSeed >>>= 0; chefSeed ^= chefSeed >>> 17; chefSeed ^= chefSeed << 5; chefSeed >>>= 0; return chefSeed / 4294967296; };
+let chef = CHEF.chefInit(chefRnd), eclat = false, cri = false, beepAcc = 0;
+const PEND = new Set(), JOURNAL = [];
+function note(s) {
+  const t = Math.round(chef.t / 1000);
+  JOURNAL.unshift(`${String(Math.floor(t / 60)).padStart(2, '0')}:${String(t % 60).padStart(2, '0')}  ${s}`);
+  JOURNAL.length = Math.min(JOURNAL.length, 10);
+}
+function later(ms, f) { if (!ms) return f(); const id = setTimeout(() => { PEND.delete(id); f(); }, ms / G.vite); PEND.add(id); }
+function clearPend() { for (const id of PEND) clearTimeout(id); PEND.clear(); }
+const sndOut = () => G.vision && G.audioOn && G.micOn && G.micOk;
+function runCmd(c) {
+  if (c.alt === 'play') later(c.delay, () => {
+    // v0.1 : les effets visage touchent tout visage vu, photos et portraits compris (le chef demande 'vivant').
+    const ok = ALT.play(c.id, { gain: c.gain, ms: c.ms, where: c.where, target: c.target ? 'any' : undefined });
+    note(`image ${c.id}${ok ? '' : ' (impossible ici)'}`);
+  });
+  else if (c.alt === 'stop') ALT.stop(!!c.fast);
+  else if (c.alt === 'glitch') later(c.delay, () => { ALT.glitch(c.id, c.force ?? c.gain ?? 1); if (!c.delay) note(`glitch ${c.id}`); });
+  else if (c.alt === 'level') ALT.level = clamp(+c.value || 0, 0, 1);
+  else if (c.snd === 'play') later(c.delay, () => { if (sndOut()) { SONLAB.SND.play(c.id, { gain: c.gain, maintenant: c.id !== 'echo' }); note(`son   ${c.id}`); } else note(`son   ${c.id} (micro ou son coupé)`); });
+  else if (c.snd === 'stop') SONLAB.SND.stop();
+  if (c.ev === 'banish') banish();
+}
+function banish() {
+  ALT.stop(true); if (G.micOk) SONLAB.SND.stop();
+  G.glitchMs = GC.BANISHED_GLITCH_MS; G.flashMs = GC.BANISHED_FLASH_MS;
+  if (G.audioOn) banishSound();
+  note('BANNI par la lumière');
+}
+function setVision(v) {
+  if (v === G.vision) return;
+  G.vision = v;
+  if (v) { G.glitchMs = GC.VISION_ON_GLITCH_MS; chef = CHEF.chefInit(chefRnd); JOURNAL.length = 0; note('vision fantôme : le chef se réveille'); }
+  else { clearPend(); ALT.stop(true); GL.i = -1; if (G.micOk) SONLAB.SND.stop(); G.emf = GC.DIR_INIT_EMF; FG.length = 0; }
+  sonVolume();
+}
+function setAudio(on) { G.audioOn = on; if (!on && G.micOk) SONLAB.SND.stop(); sonVolume(); }
+function setMic(on) { G.micOn = on; SONLAB.micEnabled(on); if (!on && G.micOk) SONLAB.SND.stop(); sonVolume(); }
+let volPrev = -1;
+function sonVolume() { if (!G.micOk) return; const v = sndOut() ? 0.8 : 0; if (v !== volPrev) { volPrev = v; SONLAB.SND.set('volume', v); } }
+
+const AMB_FR = { pleine_lumiere: 'PLEINE LUMIÈRE', tamise: 'LUMIÈRE TAMISÉE', penombre_silence: 'PÉNOMBRE ET SILENCE', penombre_chuchote: 'PÉNOMBRE, CHUCHOTEMENTS',
+  penombre_voix: 'PÉNOMBRE, ON PARLE', rire_penombre: 'ÉCLAT ET PÉNOMBRE', enjoue: 'AMBIANCE ENJOUÉE', noir: 'NOIR COMPLET', vacille: 'LUMIÈRE QUI VACILLE' };
+function chefTick(dt) {
+  const sp = SENSE.camSpeed || 0;
+  G.camStill = sp < 25 ? G.camStill + dt : Math.max(0, G.camStill - 3 * dt);
+  if (G.luma0 !== undefined && SENSE.luma >= GC.LIGHT_BANISH && G.luma0 < GC.LIGHT_BANISH && G.micOk) SONLAB.SND.stop();
+  G.luma0 = SENSE.luma;
+  if (!G.vision) { G.emf = GC.DIR_INIT_EMF; eclat = cri = false; return; }
+  const img = { luma: SENSE.luma, darkRatio: SENSE.darkRatio, flicker: SENSE.flicker || 0, camSpeed: sp, camStill_ms: G.camStill,
+    sceneMotion: SENSE.sceneMotion || 0, liveFaces: SENSE.faces || 0 };       // firmware : face_seen_count(), photos comprises
+  const s = G.micOk && G.micOn ? SONLAB.SND.sense : null;
+  const snd = s ? { voix: !!s.voix, voixPart: s.voixPart || 0, chuchotePart: s.chuchotePart || 0, fort: !!s.fort, silenceS: s.silenceS || 0, masque: !!s.masque } : null;
+  const before = chef.amb.cur;
+  if (cri) note('CRI entendu');
+  const r = CHEF.chefStep(chef, { dt: Math.min(100, dt) * G.vite, img, snd, eclat, cri, lost: false });
+  eclat = cri = false;
+  if (chef.amb.cur !== before) note(`ambiance : ${AMB_FR[before]} → ${AMB_FR[chef.amb.cur]}`);
+  for (const c of r.cmds) runCmd(c);
+  G.emf = r.emf; G.lastR = r;
+  // Bip EMF : carré 1100 + emf×900 Hz, intervalle 950 → 95 ms, muet sous 0,16 (main.c).
+  if (G.emf > GC.EMF_BEEP_MIN && G.audioOn) {
+    beepAcc += Math.min(100, dt);
+    const iv = GC.BEEP_MAX + (G.emf - GC.EMF_BEEP_MIN) / (1 - GC.EMF_BEEP_MIN) * (GC.BEEP_MIN - GC.BEEP_MAX);
+    if (beepAcc >= iv) { beepAcc = 0; beep(G.emf); }
+  } else beepAcc = 0;
+}
+
+// ---------- démarrage ----------
+const avant = (pr, ms, msg) => Promise.race([pr, new Promise((_, rej) => setTimeout(() => rej(new Error(msg)), ms))]);
+async function startCamera() {
+  if (!navigator.mediaDevices?.getUserMedia) throw new Error('caméra non disponible dans ce navigateur');
+  const st = await avant(navigator.mediaDevices.getUserMedia({ video: { facingMode: { ideal: 'environment' }, width: { ideal: 1280 } }, audio: false }), 15000, 'pas de réponse');
+  const v = document.createElement('video'); v.muted = true; v.playsInline = true; v.autoplay = true; v.srcObject = st;
+  await v.play().catch(() => {});
+  video = { elt: v }; tryLockExposure();
+  await new Promise((res, rej) => { const t0 = performance.now(); (function w() { if (v.videoWidth) res(); else if (performance.now() - t0 > 5000) rej(new Error('la caméra ne donne pas d\'image')); else setTimeout(w, 100); })(); });
+  if (window.loadMP) window.loadMP();
+}
+async function allumer(withCam) {
+  const err = document.getElementById('err'), btns = document.querySelectorAll('#start button');
+  btns.forEach((b) => b.disabled = true);
+  err.style.color = '#9ab'; err.textContent = 'allumage…';
+  try {
+  if (document.getElementById('optVite').checked) G.vite = Math.max(G.vite, 4);
+  synthInit();
+  useFake = useFake || !withCam;          // ?fake=1 force la pièce simulée
+  if (!useFake) err.textContent = 'demande d\'accès à la caméra… (répondre à la question du navigateur)';
+  if (withCam) {
+    try { await startCamera(); G.camMsg = 'webcam'; }
+    catch (e) { useFake = true; G.camMsg = 'pièce simulée, la caméra n\'a pas pu s\'ouvrir (' + (e.message || e.name) + '). Sur une page partagée, la webcam peut être bloquée : ouvrez le fichier .html téléchargé dans Chrome ou Safari.'; }
+  } else G.camMsg = 'pièce simulée';
+  if (useFake) { FAKE.t0 = millis(); G.fakeLight = 1; }
+  if (document.getElementById('optMic').checked) {
+    err.textContent = 'demande d\'accès au micro… (répondre à la question du navigateur)';
+    const r = await avant(SONLAB.demarrer(), 15000, 'pas de réponse').catch((e) => ({ ok: false, message: e.message }));
+    G.micOk = !!r.ok; G.micMsg = r.ok ? 'micro actif' : 'micro indisponible : ' + r.message;
+    if (G.micOk) { SONLAB.SND.set('auto', 0); SONLAB.SND.on('eclat', () => { eclat = true; }); SONLAB.SND.on('cri', () => { cri = true; }); volPrev = -1; sonVolume(); }
+  } else { G.micOk = false; G.micMsg = 'micro non demandé'; }
+  if (!G.micOk) G.micOn = false;
+  document.getElementById('start').hidden = true;
+  document.getElementById('ctl').hidden = false;
+  if (!useFake) document.querySelectorAll('#ctl .fk').forEach((b) => { b.hidden = true; });
+  scrCtx.globalAlpha = 1;
+  G.started = true; G.boot = millis(); bootSound();
+  if (G.micOk) SONLAB.masquer(3100);      // le micro n'écoute pas le son de démarrage (sinon il le garde en mémoire et le rejoue)
+  try { navigator.wakeLock?.request('screen').then((l) => { G.wake = l; }).catch(() => {}); } catch (e) {}
+  } catch (e) {
+    err.style.color = ''; err.textContent = 'Le démarrage a échoué : ' + (e.message || e) + '. Recharger la page pour réessayer.';
+    btns.forEach((b) => b.disabled = false);
+  }
+}
+// Quitter la page relâche caméra et micro ; revenir sur la page relance le son (iOS le suspend).
+window.addEventListener('pagehide', () => { try { video?.elt.srcObject?.getTracks().forEach((t) => t.stop()); SONLAB.ST.flux?.getTracks().forEach((t) => t.stop()); } catch (e) {} });
+document.addEventListener('visibilitychange', () => {
+  if (document.visibilityState !== 'visible') return;
+  try { AC?.resume(); SONLAB.ST.ctx?.resume(); if (G.started && navigator.wakeLock) navigator.wakeLock.request('screen').catch(() => {}); } catch (e) {}
+});
+document.getElementById('goCam').onclick = () => allumer(true);
+document.getElementById('goFake').onclick = () => allumer(false);
+
+// ---------- p5 ----------
+function setup() {
+  const c = document.createElement('canvas'); c.width = SW; c.height = SH; document.getElementById('box').appendChild(c);
+  scrCtx = c.getContext('2d');
+  cap = document.createElement('canvas'); cap.width = W; cap.height = H; capCtx = cap.getContext('2d', { willReadFrequently: true });
+  vc = document.createElement('canvas'); vc.width = W; vc.height = H; vctx = vc.getContext('2d');
+  img = vctx.createImageData(W, H); for (let p = 3; p < N * 4; p += 4) img.data[p] = 255;
+  const VW = W / 4;
+  for (let y = 0; y < H; y++) for (let x = 0; x < W; x++) {
+    const qx = 4 * Math.floor(x / 4) + 2, qy = 4 * Math.floor(y / 4) + 2;
+    const d = Math.hypot(qx - W / 2, qy - H / 2), u = clamp((d - H * 0.25) / (W * 0.65 - H * 0.25), 0, 1);
+    VIG[y * W + x] = Math.round((1 - 0.8 * u) * 256);
+  }
+  fakeRoom = buildFakeRoom();
+  const el = c;
+  const pt = (e) => { const r = el.getBoundingClientRect(); return [(e.clientX - r.left) / r.width * W, (e.clientY - r.top) / r.height * H]; };
+  el.addEventListener('pointerdown', (e) => { if (!G.started) return; el.setPointerCapture(e.pointerId); inputPoint(true, ...pt(e)); e.preventDefault(); });
+  el.addEventListener('pointermove', (e) => { if (G.started && INP.was) inputPoint(true, ...pt(e)); });
+  const up = (e) => { if (G.started) inputPoint(false, ...pt(e)); };
+  el.addEventListener('pointerup', up); el.addEventListener('pointercancel', up);
+  setInterval(panel, 250);
+}
+
+function labStep(dt) {
+  grab();
+  buildLUT();
+  for (let i = 0; i < N; i++) { const f = LUT[Y[i]]; cam[i] += ((f - cam[i]) * 108) >> 8; }
+  const hcur = hist[hi];
+  for (let y = 0; y < HH; y++) {
+    const sy = Math.min(H - 1, y * 2), o = sy * W, o2 = Math.min(H - 1, sy + 1) * W;
+    for (let x = 0; x < HW; x++) { const a = o + 2 * x; half[y * HW + x] = (Y[a] + Y[a + 1] + Y[o2 + 2 * x] + Y[o2 + 2 * x + 1]) >> 2; hcur[y * HW + x] = (cam[a] + cam[a + 1]) >> 1; }
+  }
+  trackCamera(dt);
+  histCX[hi] = MV.camX; histCY[hi] = MV.camY;
+  hi = (hi + 1) % HIST; histN = Math.min(HIST, histN + 1);
+  updateBackground(dt);
+  if (frameN % 3 === 0) analyzeGrid(dt * 3);
+  detectStep();
+  if (G.vision && (frameN % FX_EVERY === 0 || (GL.i >= 0 && GLITCHES[GL.i].id === 'revele'))) fxStep(dt);
+  if (!G.vision) deltaOn = false;
+}
+const rndi = (a, b) => Math.floor(a + (b - a) * rnd());
+function glitchBlocks(intensity, zx, zy, zw, zh) {
+  const n = Math.floor(intensity * 14);
+  for (let i = 0; i < n; i++) {
+    const w = 16 * rndi(1, 7), h = 16 * rndi(1, 3);
+    const sx = Math.floor(clamp(zx + rnd() * Math.max(1, zw - w), 0, W - w)), sy = Math.floor(clamp(zy + rnd() * Math.max(1, zh - h), 0, H - h));
+    const dx = clamp(sx + 16 * rndi(-3, 4), 0, W - w);
+    for (let y = 0; y < h; y++) out.copyWithin((sy + y) * W + dx, (sy + y) * W + sx, (sy + y) * W + sx + w);
+  }
+}
+function edges() {
+  const c = hist[(hi - 1 + HIST) % HIST];
+  for (let y = 0; y < HH; y++) for (let x = 0; x < HW; x++) {
+    const i = y * HW + x, l = c[i]; let g = Math.abs(l - c[y ? i - HW : i]), t = Math.abs(l - c[y < HH - 1 ? i + HW : i]);
+    if (t > g) g = t; if (x && (t = Math.abs(l - c[i - 1])) > g) g = t; if (x < HW - 1 && (t = Math.abs(l - c[i + 1])) > g) g = t;
+    g *= GC.OUTLINE_GAIN; EDGE[i] = g > 255 ? 255 : g;
+  }
+}
+function buildRGB() {
+  const fl = G.flashMs > 0 ? G.flashMs / GC.BANISHED_FLASH_MS * 200 / 255 : 0;
+  for (let i = 0; i < 256; i++) {
+    let c = [i, i, i];
+    if (G.filter === 1) { c[0] *= 135 / 255; c[2] *= 160 / 255; }
+    for (let k = 0; k < 3; k++) c[k] += (255 - c[k]) * fl;
+    for (let k = 0; k < 3; k++) { RGBT[0][i * 3 + k] = c[k]; RGBT[1][i * 3 + k] = c[k] * (1 - 56 / 255); }
+  }
+}
+const ET = [0.75, 1, 0.85];
+function composeVision(dt) {
+  if (deltaOn) for (let y = 0; y < H; y++) { const r = (y >> 1) * HW, o = y * W; for (let x = 0; x < W; x++) { const v = cam[o + x] + dl[r + (x >> 1)]; out[o + x] = v < 0 ? 0 : v > 255 ? 255 : v; } }
+  else out.set(cam);
+  // vhs() du firmware : grain (plus dense au-delà d'EMF 0,6 et pendant un glitch), bande de tracking, blocs déplacés
+  const grains = G.glitchMs > 0 || G.emf > GC.EMF_GRAIN || GL.i >= 0 ? 460 : 170;
+  for (let k = 0; k < grains; k++) { const i = (rnd() * N) | 0, a = 20 + rnd() * 35, w = rnd() < 0.5 ? 255 : 0; const L = 1 + (rnd() * 2 | 0); for (let q = 0; q < L && i + q < N; q++) out[i + q] += ((w - out[i + q]) * a) / 255; }
+  const ty = ((now * 0.039) % (H + 60)) - 30;
+  if (ty >= 0 && ty < H - 14) { const s = ((rnd() - 0.5) * 8) | 0; for (let y = ty | 0; y < (ty | 0) + 12; y++) { const o = y * W, row = out.slice(o, o + W); for (let x = 0; x < W; x++) out[o + x] = row[clamp(x - s, 0, W - 1)]; } }
+  if (G.glitchMs > 0) glitchBlocks(0.8, 0, 0, W, H);
+  applyGlitch();
+  if (G.outline && frameN % 2 === 0) edges();
+  // Roulement : au-delà d'EMF 0,85 l'image roule (22 px par image à 30 i/s), barre noire de 12 lignes.
+  if (G.emf > GC.EMF_ROLL || G.roll > 0) { G.roll = (G.roll + 22 * dt / 33.3) % H; if (G.emf <= GC.EMF_ROLL && G.roll < 24) G.roll = 0; }
+  const roll = G.roll | 0;
+  buildRGB();
+  const d = img.data, ed = G.outline;
+  for (let y = 0; y < H; y++) {
+    const sy = roll ? (y - roll + H) % H : y, band = roll ? y - (roll - 6) : -1, T = RGBT[y % 3 === 0 ? 1 : 0];
+    for (let x = 0, p = y * W * 4; x < W; x++, p += 4) {
+      if (band >= 0 && band < 12) { d[p] = d[p + 1] = d[p + 2] = 0; continue; }
+      const m = VIG[y * W + x], v = (out[sy * W + x] * m) >> 8, b = v * 3;
+      if (ed) {
+        const e = EDGE[(sy >> 1) * HW + (x >> 1)] * m / 256 * GC.EDG_ALPHA;
+        d[p] = Math.min(255, T[b] + e * ET[0] * (G.filter === 1 ? 135 / 255 : 1)); d[p + 1] = Math.min(255, T[b + 1] + e); d[p + 2] = Math.min(255, T[b + 2] + e * ET[2] * (G.filter === 1 ? 160 / 255 : 1));
+      } else { d[p] = T[b]; d[p + 1] = T[b + 1]; d[p + 2] = T[b + 2]; }
+    }
+  }
+  vctx.putImageData(img, 0, 0);
+  scrCtx.imageSmoothingEnabled = false;
+  scrCtx.drawImage(vc, 0, 0, SW, SH);
+}
+function composeColor() {
+  scrCtx.imageSmoothingEnabled = true;
+  if (useFake) { scrCtx.drawImage(cap, 0, 0, SW, SH); return; }
+  const v = video.elt, vw = v.videoWidth, vh = v.videoHeight, r = SW / SH;
+  let sw = vw, sh = vh; if (vw / vh > r) sw = vh * r; else sh = vw / r;
+  scrCtx.drawImage(v, (vw - sw) / 2, (vh - sh) / 2, sw, sh, 0, 0, SW, SH);
+}
+
+// ---------- HUD (hud.c) ----------
+const MONTHS = ['JAN', 'FEB', 'MAR', 'APR', 'MAY', 'JUN', 'JUL', 'AUG', 'SEP', 'OCT', 'NOV', 'DEC'];
+const p2 = (n) => String(n).padStart(2, '0');
+function drawHud() {
+  const c = scrCtx, gray = '#e6e6e6';
+  if (G.vision) for (const f of FG) {                       // traces de doigt : halo ovale 0,8 s
+    const k = 1 - (now - f.t) / 800, am = 0.10 * k * k; if (k <= 0) continue;
+    c.save(); c.translate(S(f.x), S(f.y)); c.rotate(f.a); c.scale(1, 0.78);
+    const R = S(f.r), gr = c.createRadialGradient(0, 0, 0, 0, 0, R);
+    gr.addColorStop(0, `rgba(255,255,255,${0.6 * am})`); gr.addColorStop(0.65, `rgba(255,255,255,${am})`); gr.addColorStop(1, 'rgba(255,255,255,0)');
+    c.fillStyle = gr; c.beginPath(); c.arc(0, 0, R, 0, 6.2832); c.fill(); c.restore();
+  }
+  while (FG.length && now - FG[0].t > 800) FG.shift();
+  const recX = S(W - 14) - 3 * CW * K, dotX = recX - S(10);
+  if (Math.floor(now / 600) % 2 === 0) { c.globalAlpha = 1; c.fillStyle = 'rgb(200,35,35)'; c.beginPath(); c.arc(dotX, S(18), S(4), 0, 6.2832); c.fill(); }
+  htext(c, recX, S(12), 'REC', '#dcdcdc', 190);
+  const dt = new Date(), date = `${MONTHS[dt.getMonth()]} ${p2(dt.getDate())} 1987  ${p2(dt.getHours())}:${p2(dt.getMinutes())}:${p2(dt.getSeconds())}`;
+  htext(c, S(W - 14) - twidth(date), S(H - 12) - 7 * K, date, '#d7d7d7', 185);
+  if (G.vision) {
+    const bars = Math.floor(G.emf * 8), gauge = '[' + '|'.repeat(bars) + '.'.repeat(8 - bars) + ']';
+    htext(c, S(W - 14) - 10 * CW * K, S(H - 28) - 7 * K, gauge, G.emf > GC.EMF_GAUGE_RED ? '#ff5555' : '#d7d7d7', 200);
+  }
+  for (let i = 0; i < BTN.length; i++) {
+    const [lab, by, bh] = BTN[i], on = btnActive(i), x = S(BTN_X), y = S(by), w = S(BTN_W), h = S(bh);
+    hrect(c, x + 2, y + 3, w, h, '#000', 110);
+    hrect(c, x, y, w, h, on ? 'rgb(16,46,24)' : 'rgb(10,10,10)', on ? 225 : 190);
+    const bc = on ? 'rgb(75,175,95)' : 'rgb(72,72,72)';
+    hrect(c, x, y, w, 2, bc, 256); hrect(c, x, y + h - 2, w, 2, bc, 256); hrect(c, x, y, 2, h, bc, 256); hrect(c, x + w - 2, y, 2, h, bc, 256);
+    htext(c, x + (w - twidth(lab)) / 2, y + (h - 7 * K) / 2, lab, on ? '#f5f5f5' : '#bebebe', 256);
+  }
+  if (G.service) {
+    const g = 'rgb(120,255,140)', r = G.lastR, s = G.micOk ? SONLAB.SND.sense : null;
+    if (G.vision) for (const T of ALT.targets()) {           // cadre du visage suivi : ambre vu, vert vivant
+      if (T.kind !== 'visage') continue;
+      const live = T.etat === 'vivant', fc = live ? 'rgb(90,255,120)' : 'rgb(255,190,60)';
+      const x = (T.x - T.w / 2) * SW, y = (T.y - T.h / 2) * SH, w = T.w * SW, h = T.h * SH;
+      hrect(c, x, y, w, 2, fc, 220); hrect(c, x, y + h - 2, w, 2, fc, 220); hrect(c, x, y, 2, h, fc, 220); hrect(c, x + w - 2, y, 2, h, fc, 220);
+      htext(c, x, y - 7 * K - 4, live ? 'VIVANT' : 'VISAGE', fc, 220);
+    }
+    const pl = PLAY.on ? FX[PLAY.i].id : '--';
+    const L = [
+      `LUM ${SENSE.luma.toFixed(0)} OMBRE ${Math.round(SENSE.darkRatio * 100)}% CAM ${SENSE.camSpeed.toFixed(0)}`,
+      `EMF ${G.emf.toFixed(2)} T ${r && G.vision ? r.T.toFixed(2) : '--'} PHASE ${r && G.vision ? r.phase : '-'}`,
+      G.vision ? (AMB_FR[chef.amb.cur] || '') : 'VISION COULEUR',
+      `FPS ${G.fps.toFixed(1)} EFFET ${pl} GLITCH ${GL.i >= 0 ? GLITCHES[GL.i].id : '--'}`,
+      s ? `MIC ${s.niveau.toFixed(3)} VOIX ${Math.round(s.voixPart * 100)}% CHUCH ${Math.round((s.chuchotePart || 0) * 100)}%` : 'MIC --',
+      `VISAGES ${SENSE.faces} VIVANTS ${SENSE.liveFaces} DET ${plain(DET.src).slice(0, 14)}`,
+    ];
+    L.forEach((t, k) => htext(c, S(80), S(36 + 14 * k), t, g, 220));
+  }
+}
+
+// ---------- démarrage MK-VI (boot.c) ----------
+const BLUE = 'rgb(24,40,200)';
+let bz = 0x2545F491;
+const brf = () => { bz ^= bz << 13; bz >>>= 0; bz ^= bz >>> 17; bz ^= bz << 5; bz >>>= 0; return bz / 4294967296; };
+function bootFrame(e) {
+  const c = vctx; c.globalAlpha = 1; c.fillStyle = '#000'; c.fillRect(0, 0, W, H);
+  const tw = (t, k) => t.length * 6 * k - k;
+  const logo = (al, tear, roll) => {
+    const A = 'GHOST-CAM', B = 'MK-VI - SPECTRAL VIDEO RECORDER', yA = (H / 2 - 31 + roll) % H, yB = (H / 2 + 15 + roll) % H;
+    htext(c, W / 2 - tw(A, 5) / 2, yA, A, '#fff', al * 256, 5); htext(c, W / 2 - tw(A, 5) / 2 + 1, yA, A, '#fff', al * 256, 5);
+    htext(c, W / 2 - tw(B, 2) / 2, yB, B, '#fff', al * 225, 2);
+    for (let y = H / 2 - 50; y < H / 2 + 40; y += 4) if (brf() < tear * 0.5) { const dx = (brf() * 2 - 1) * 40 * tear, hh = 2 + brf() * 5; c.drawImage(vc, 0, y, W, hh, dx, y, W, hh); }
+    htext(c, W / 2 - tw(A, 5) / 2 + 6, yA + 1, A, '#fff', 40 * al, 5);
+  };
+  const bands = (a) => { for (let i = 0; i < 3; i++) if (brf() < a) { const y = brf() * H, h = 2 + brf() * 8; hrect(c, 0, y, W, h, '#fff', (40 + brf() * 80) * a); for (let x = 0; x < W; x += 6) if (brf() < 0.4) hrect(c, x, y, 6, h, brf() < 0.5 ? '#000' : '#fff', 120); } };
+  if (e < 250) { const k = e / 250; hrect(c, W / 2 - (W / 2) * k * k, H / 2 - 1, W * k * k, 2, '#fff', 230 * k); }
+  else if (e < 450) { const k = (e - 250) / 200, h = Math.max(2, H * k * k); hrect(c, 0, H / 2 - h / 2, W, h, BLUE, 256); hrect(c, 0, H / 2 - 1, W, 2, '#fff', 200 * (1 - k)); }
+  else if (e < 1150) {
+    hrect(c, 0, 0, W, H, BLUE, 256); htext(c, 22, 18, 'PLAY', '#ebebeb', 235, 2);
+    for (let j = 0; j < 14; j++) hrect(c, 80, 18 + j, j < 7 ? j + 1 : 14 - j, 1, '#ebebeb', 256);
+    const n = Math.floor((e - 450) * 7.3), cnt = `${Math.floor(n / 3600) % 10}:${p2(Math.floor(n / 60) % 60)}:${p2(n % 60)}`;
+    htext(c, W - 22 - tw(cnt, 2), 18, cnt, '#ebebeb', 235, 2); bands(0.5);
+  } else if (e < 2150) {
+    const k = (e - 1150) / 1000, m = Math.min(1, k * 4);
+    hrect(c, 0, 0, W, H, `rgb(${24 + (6 - 24) * m},${40 + (6 - 40) * m},${200 + (10 - 200) * m})`, 256);
+    logo(0.35 + 0.65 * Math.sin(Math.PI * Math.min(1, k * 1.2)), 0.25 + k * 0.5, 0); bands(0.25 + k * 0.4);
+  } else {
+    const k = (e - 2150) / 650, roll = Math.floor((k * k * H * 1.6) % H);
+    logo(1 - k, 0.9, roll);
+    for (let i = 0; i < 2600 * (0.35 + 0.6 * k); i++) { const v = (brf() * 255) | 0; hrect(c, brf() * W, brf() * H, 2, 2, `rgb(${v},${v},${v})`, 200); }
+    hrect(c, 0, (roll + H - 14) % H, W, 14, '#000', 256);
+  }
+  c.globalAlpha = 1;
+  scrCtx.imageSmoothingEnabled = false; scrCtx.drawImage(vc, 0, 0, SW, SH);
+}
+
+function draw() {
+  const dt = clamp(deltaTime, 1, 100); now = millis(); frameN++;
+  G.fps = G.fps * 0.95 + (1000 / Math.max(1, deltaTime)) * 0.05;
+  scrCtx.globalAlpha = 1;
+  if (!G.started) { background(0); return; }
+  if (G.boot >= 0) { const e = now - G.boot; if (e < 2800) { bootFrame(e); return; } G.boot = -1; }
+  if (!useFake && !(video && video.elt.videoWidth)) { background(0); htext(scrCtx, 40, 40, 'CAMERA...', '#ccc', 220); return; }
+  if (useFake) {                                            // lumière de la pièce simulée (touche L)
+    const L = FAKE_LIGHTS[G.fakeLight];
+    FAKE.dim = L.vac ? L.a + (noise(now * 0.004) - 0.5) * 0.5 + (rnd() < 0.04 ? 0.25 : 0) : L.a;
+  }
+  labStep(dt);
+  chefTick(dt);
+  sonVolume();
+  if (G.humOn !== (G.audioOn && !!AC)) { G.humOn = G.audioOn && !!AC; if (humG) humG.gain.setTargetAtTime(G.humOn ? 0.018 : 0, AC.currentTime, 0.05); }
+  if (G.vision) composeVision(dt); else composeColor();
+  G.glitchMs = Math.max(0, G.glitchMs - dt); G.flashMs = Math.max(0, G.flashMs - dt);
+  scrCtx.globalAlpha = 1;
+  drawHud();
+}
+window.addEventListener('keydown', (e) => { if (e.ctrlKey || e.metaKey || e.altKey) return; if (handleKey(e.key) === false) e.preventDefault(); });
+document.querySelectorAll('#ctl button').forEach((b) => b.addEventListener('click', () => handleKey(b.dataset.k)));
+function handleKey(key) {
+  if (!G.started || G.boot >= 0) return;
+  const k = String(key).toLowerCase();
+  if (k === 'g') press(4);
+  else if (k === '1' || k === '2' || k === '3') press(+k - 1);
+  else if (k === '4') press(3);
+  else if (k === 's') press(5);
+  else if (k === 'm') press(6);
+  else if (k === 'd') G.service = !G.service;
+  else if (k === 'c') cri = true;
+  else if (k === 'r') { clearPend(); ALT.stop(true); if (G.micOk) SONLAB.SND.stop(); chef = CHEF.chefInit(chefRnd); G.camStill = 0; JOURNAL.length = 0; note(G.vision ? 'nouvelle visite' : 'nouvelle visite (elle commence en vision fantôme)'); }
+  else if (k === 'l' && useFake) G.fakeLight = (G.fakeLight + 1) % FAKE_LIGHTS.length;
+  else if (k === 'k' && useFake) FAKE.move = !FAKE.move;
+  else if (k === 'p' && useFake) FAKE.person = !FAKE.person;
+  else if (k === 'h') { G.help = !G.help; document.getElementById('notice').hidden = !G.help; }
+  else return;
+  return false;
+}
+function panel() {
+  if (!G.started) return;
+  const r = G.lastR, s = G.micOk && G.micOn ? SONLAB.SND.sense : null;
+  const lines = [
+    `Image : ${G.camMsg}${useFake ? ', lumière ' + FAKE_LIGHTS[G.fakeLight].n : ''}`,
+    `Son : ${G.micMsg}${G.micOk && !G.micOn ? ' (coupé)' : ''} · haut-parleur ${G.audioOn ? 'allumé' : 'coupé'}${G.vite > 1 ? ' · visite ×' + G.vite : ''}`,
+    `Visages : ${DET.src}`,
+    G.vision ? `Ambiance : ${AMB_FR[chef.amb.cur]}` : 'Vision couleur : le fantôme dort (GHOST pour le réveiller)',
+    G.vision && r ? `Tension ${r.T.toFixed(2)} · phase ${r.phase} · EMF ${G.emf.toFixed(2)}` : '',
+    `Lumière ${SENSE.luma.toFixed(0)} · ombre ${Math.round(SENSE.darkRatio * 100)} %` + (s ? ` · voix ${Math.round(s.voixPart * 100)} % · chuchoté ${Math.round((s.chuchotePart || 0) * 100)} %` : ''),
+  ].filter(Boolean);
+  document.getElementById('etat').textContent = lines.join('\n');
+  document.getElementById('journal').textContent = JOURNAL.join('\n');
+}
+
+// Boucle à 30 images/s (comme le firmware), sur requestAnimationFrame.
+let lastFrame = 0;
+function loop(t) {
+  requestAnimationFrame(loop);
+  if (t - lastFrame < 1000 / 30 - 2) return;
+  deltaTime = lastFrame ? t - lastFrame : 33.3; lastFrame = t;
+  try { draw(); } catch (e) { console.error(e); G.lastErr = String(e && e.message || e); }
+}
+// Interfaces publiques (console, iframe, outils) : window.GHOST regroupe tout ; window.ALT et window.SND restent pour INTERFACE.md.
+window.GHOST = { ALT, SND: SONLAB.SND, CHEF, G };
+window.ALT = ALT; window.CHEF = CHEF;
+setup();
+requestAnimationFrame(loop);
+
+</script>
+<script type="module">
+// Détection de visages et de silhouettes dans le navigateur (webcam seulement). ?nodetect=1 pour s'en passer.
+window.loadMP = async () => {
+  if (window.MP || window.MP_LOADING || new URLSearchParams(location.search).get('nodetect')) return;
+  window.MP_LOADING = true;
+  try {
+    const V = await import('https://cdn.jsdelivr.net/npm/@mediapipe/tasks-vision@0.10.14/vision_bundle.mjs');
+    const fs = await V.FilesetResolver.forVisionTasks('https://cdn.jsdelivr.net/npm/@mediapipe/tasks-vision@0.10.14/wasm');
+    const face = await V.FaceDetector.createFromOptions(fs, { baseOptions: { modelAssetPath: 'https://storage.googleapis.com/mediapipe-models/face_detector/blaze_face_short_range/float16/1/blaze_face_short_range.tflite' }, runningMode: 'IMAGE', minDetectionConfidence: 0.5 });
+    let obj = null;
+    try { obj = await V.ObjectDetector.createFromOptions(fs, { baseOptions: { modelAssetPath: 'https://storage.googleapis.com/mediapipe-models/object_detector/efficientdet_lite0/int8/1/efficientdet_lite0.tflite' }, runningMode: 'IMAGE', scoreThreshold: 0.4, categoryAllowlist: ['person'], maxResults: 3 }); } catch (e) {}
+    window.MP = { face, obj };
+  } catch (e) { window.MP_ERR = String(e && e.message || e); }
+}
+</script>
+</body>
+</html>
