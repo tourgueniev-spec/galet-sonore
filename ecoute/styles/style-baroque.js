@@ -38,92 +38,86 @@ const BQ_PL = {
   harpe:    { pos: .42, tl: 2.8, th: .9, atk: .006, c0: 7, c1: 3.2, click: .1, rv: .45, soft: 1 },
 };
 function bqPluck(P) {
+  // économe : un oscillateur à table d'harmoniques par note (le jeu de 4' est dans la table), un seul filtre, jamais d'automation de filtre
   return (k, t, m, v, o) => {
     const c = k.bus.ctx, S = bqS(k), f = bqF(m), d = o.d || .5, M = k.M;
-    const w = S.wave('pl' + P.pos, h => (1 / h) * Math.abs(Math.sin(Math.PI * h * P.pos)) * (h > 26 ? 0 : 1));
-    const tau = bqCl(P.tl * Math.pow(P.th / P.tl, (m - 45) / 40), .2, 6);
     const reg = o.reg != null ? o.reg : (M.bright < .28 ? 0 : M.bright < .6 ? 1 : 2);
+    const w = S.wave('pl' + P.pos + (reg >= 2 ? 'r' : ''), h => (1 / h) * Math.abs(Math.sin(Math.PI * h * P.pos)) * (h > 26 ? 0 : 1) * (reg >= 2 && h % 2 == 0 ? 1.9 : 1));
+    const tau = bqCl(P.tl * Math.pow(P.th / P.tl, (m - 45) / 40), .2, 6);
     const g = c.createGain(), fl = c.createBiquadFilter(); fl.type = 'lowpass'; fl.Q.value = .7;
-    const cut0 = Math.min(15000, f * P.c0 * (.75 + M.bright * .55)), cut1 = Math.min(9000, f * P.c1);
-    fl.frequency.setValueAtTime(cut0, t); fl.frequency.setTargetAtTime(cut1, t, .1 + tau * .07);
-    const end = t + Math.min(d, tau * 3) + .4, os = [];
-    const o1 = bqOsc(c, f, 0); o1.setPeriodicWave(w); os.push(o1);
-    if (reg >= 1) { const o2 = bqOsc(c, f, 4); o2.setPeriodicWave(w); os.push(o2) }
-    if (reg >= 2) { const o3 = bqOsc(c, f * 2, -2); o3.setPeriodicWave(S.wave('pl4', h => (1 / h) * (h > 12 ? 0 : 1))); const g3 = c.createGain(); g3.gain.value = .42; o3.connect(g3); g3.connect(fl); os.push(o3) }
-    for (const x of os) if (x !== os[2] || reg < 2) x.connect(fl);
-    const vv = v * (reg == 0 ? .95 : reg == 1 ? .78 : .62);
-    g.gain.setValueAtTime(0, t); g.gain.linearRampToValueAtTime(vv, t + P.atk); g.gain.setTargetAtTime(0, t + P.atk, tau / 2.4);
+    fl.frequency.value = Math.min(12000, f * (P.c1 + (P.c0 - P.c1) * .35) * (.75 + M.bright * .55));
+    const end = t + Math.min(d, tau * 2.2) + .35, x = bqOsc(c, f, reg >= 1 ? 3 : 0); x.setPeriodicWave(w); x.connect(fl);
+    const vv = v * (reg == 0 ? .95 : reg == 1 ? .8 : .66);
+    g.gain.setValueAtTime(0, t); g.gain.linearRampToValueAtTime(vv, t + P.atk); g.gain.setTargetAtTime(0, t + P.atk, tau / 3);
     g.gain.setTargetAtTime(0, t + d, .05);
     fl.connect(g); k.bus.route(g, o.pan || 0, o.rv ?? P.rv, o.dl || 0);
-    for (const x of os) { x.start(t); x.stop(end) }
-    if (!P.soft || v > .2) bqN(k, t, 'bandpass', 2600 + m * 25, 1.1, v * .3 * P.click, .001, .014, o.pan || 0, 0);
+    x.start(t); x.stop(end);
+    if (!P.soft && v > .2 && d > .3) bqN(k, t, 'bandpass', 2600 + m * 25, 1.1, v * .3 * P.click, .001, .014, o.pan || 0, 0);
   };
 }
-// Cordes frottées : dents de scie adoucies, attaque avec « scoop », vibrato tardif, résonances de caisse (formants fixes en Hz).
+// Cordes frottées : dents de scie adoucies, attaque avec « scoop », vibrato tardif (un seul vibrato partagé par style), une résonance de caisse.
 const BQ_BW = {
-  violon:      { e: 1, lp: 8, a: .05, vib: 13, vd: .3, fm: [[290, 5, 5], [520, 6, 3], [2300, 3, 4]], bow: .12 },
-  alto:        { e: 1.05, lp: 6.5, a: .06, vib: 11, vd: .32, fm: [[220, 5, 5], [450, 5, 4], [1700, 3, 3]], bow: .12 },
-  violoncelle: { e: .95, lp: 6.5, a: .075, vib: 10, vd: .38, fm: [[100, 6, 6], [200, 6, 4], [620, 3, 3]], bow: .1 },
-  gambe:       { e: .7, lp: 7, a: .065, vib: 5, vd: .5, fm: [[240, 5, 4], [1150, 4, 6], [2000, 3, 3]], bow: .16 },
-  cbarco:      { e: 1, lp: 5, a: .09, vib: 7, vd: .45, fm: [[70, 6, 6], [140, 6, 4], [450, 3, 2]], bow: .08 },
+  violon:      { e: 1, lp: 8, a: .05, vib: 13, vd: .3, fm: [[520, 6, 4]], bow: .12 },
+  alto:        { e: 1.05, lp: 6.5, a: .06, vib: 11, vd: .32, fm: [[450, 5, 4]], bow: .12 },
+  violoncelle: { e: .95, lp: 6.5, a: .075, vib: 10, vd: .38, fm: [[200, 6, 5]], bow: .1 },
+  gambe:       { e: .7, lp: 7, a: .065, vib: 5, vd: .5, fm: [[1150, 4, 6]], bow: .16 },
+  cbarco:      { e: 1, lp: 5, a: .09, vib: 7, vd: .45, fm: [[140, 6, 5]], bow: .08 },
 };
+function bqVib(k) { const S = bqS(k); if (!S.lfo) { S.lfo = bqOsc(k.bus.ctx, 5.2); S.lfo.start(); } return S.lfo }
 function bqBow(P, id) {
   return (k, t, m, v, o) => {
     const c = k.bus.ctx, S = bqS(k), f = bqF(m), M = k.M, d = Math.max(.08, o.d || .6), a = Math.min(o.a ?? P.a, d * .45);
     const w = S.wave('bw' + id, h => Math.pow(h, -P.e) * (h > 30 ? 0 : 1));
-    const x1 = bqOsc(c, f * .988, -3), x2 = bqOsc(c, f * .988, 4); x1.setPeriodicWave(w); x2.setPeriodicWave(w);
-    for (const x of [x1, x2]) x.frequency.exponentialRampToValueAtTime(f, t + .05);
-    const lf = bqOsc(c, 5.1 + (m % 5) * .08), lg = c.createGain(), vib = P.vib * (1 + 2.4 * (M.stroke || 0)) * (o.vib ?? 1);
-    lg.gain.setValueAtTime(0, t); lg.gain.setValueAtTime(0, t + P.vd); lg.gain.linearRampToValueAtTime(vib, t + P.vd + .4); lf.connect(lg); lg.connect(x1.detune); lg.connect(x2.detune);
+    const x1 = bqOsc(c, f * .988, 0); x1.setPeriodicWave(w); x1.frequency.exponentialRampToValueAtTime(f, t + .05);
+    const lg = c.createGain(), vib = P.vib * (1 + 2.4 * (M.stroke || 0)) * (o.vib ?? 1);
+    lg.gain.setValueAtTime(0, t); lg.gain.setValueAtTime(0, t + P.vd); lg.gain.linearRampToValueAtTime(vib, t + P.vd + .4); bqVib(k).connect(lg); lg.connect(x1.detune);
     const lp = c.createBiquadFilter(); lp.type = 'lowpass'; lp.frequency.value = bqCl(f * P.lp * (.7 + M.bright * .7), 900, 11000); lp.Q.value = .6;
-    x1.connect(lp); x2.connect(lp); let last = lp;
+    x1.connect(lp); let last = lp;
     for (const [fq, q, gdb] of P.fm) { const pk = c.createBiquadFilter(); pk.type = 'peaking'; pk.frequency.value = fq; pk.Q.value = q; pk.gain.value = gdb; last.connect(pk); last = pk }
     const g = c.createGain(); g.gain.setValueAtTime(0, t); g.gain.linearRampToValueAtTime(v * .9, t + a); g.gain.setValueAtTime(v * .9, t + Math.max(a, d)); g.gain.linearRampToValueAtTime(0, t + d + .11);
     last.connect(g); k.bus.route(g, o.pan || 0, o.rv ?? .32, 0);
-    for (const x of [x1, x2, lf]) { x.start(t); x.stop(t + d + .2) }
-    bqN(k, t, 'bandpass', f * 4, 1, v * P.bow, .004, .05, o.pan || 0, 0);
+    x1.start(t); x1.stop(t + d + .2);
+    if (d > .35) bqN(k, t, 'bandpass', f * 4, 1, v * P.bow, .004, .05, o.pan || 0, 0);
   };
 }
 // Anches et flûtes
 const BQ_RD = {
-  hautbois:  { h: h => Math.pow(h, -.55) * (h == 1 ? .55 : 1), lp: 5200, fm: [[1100, 3, 6], [2800, 3, 4]], a: .04, vib: 6 },
-  coranglais:{ h: h => Math.pow(h, -.7) * (h == 1 ? .8 : 1), lp: 3400, fm: [[620, 3, 6], [1500, 3, 4]], a: .05, vib: 6 },
-  basson:    { h: h => Math.pow(h, -.8), lp: 2300, fm: [[480, 3, 6], [1100, 3, 3]], a: .05, vib: 4 },
+  hautbois:  { h: h => Math.pow(h, -.55) * (h == 1 ? .55 : 1), lp: 5200, fm: [[1100, 3, 6]], a: .04, vib: 6 },
+  coranglais:{ h: h => Math.pow(h, -.7) * (h == 1 ? .8 : 1), lp: 3400, fm: [[620, 3, 6]], a: .05, vib: 6 },
+  basson:    { h: h => Math.pow(h, -.8), lp: 2300, fm: [[480, 3, 6]], a: .05, vib: 4 },
 };
 function bqReed(P, id) {
   return (k, t, m, v, o) => {
     const c = k.bus.ctx, S = bqS(k), f = bqF(m), d = Math.max(.08, o.d || .5), M = k.M, a = Math.min(o.a ?? P.a, d * .4);
     const w = S.wave('rd' + id, h => P.h(h) * (h > 28 ? 0 : 1)), x = bqOsc(c, f, 0); x.setPeriodicWave(w);
-    const lf = bqOsc(c, 5.3), lg = c.createGain(); lg.gain.setValueAtTime(0, t); lg.gain.setValueAtTime(0, t + .25); lg.gain.linearRampToValueAtTime(P.vib * (1 + 2 * (M.stroke || 0)), t + .7); lf.connect(lg); lg.connect(x.detune);
+    const lg = c.createGain(); lg.gain.setValueAtTime(0, t); lg.gain.setValueAtTime(0, t + .25); lg.gain.linearRampToValueAtTime(P.vib * (1 + 2 * (M.stroke || 0)), t + .7); bqVib(k).connect(lg); lg.connect(x.detune);
     const lp = c.createBiquadFilter(); lp.type = 'lowpass'; lp.frequency.value = bqCl(P.lp * (.55 + M.bright * .8), 900, 9000); lp.Q.value = .8; x.connect(lp); let last = lp;
     for (const [fq, q, gdb] of P.fm) { const pk = c.createBiquadFilter(); pk.type = 'peaking'; pk.frequency.value = fq; pk.Q.value = q; pk.gain.value = gdb; last.connect(pk); last = pk }
     const g = c.createGain(); g.gain.setValueAtTime(0, t); g.gain.linearRampToValueAtTime(v * .8, t + a); g.gain.setValueAtTime(v * .8, t + Math.max(a, d)); g.gain.linearRampToValueAtTime(0, t + d + .09);
-    last.connect(g); k.bus.route(g, o.pan || 0, o.rv ?? .3, 0); x.start(t); lf.start(t); x.stop(t + d + .2); lf.stop(t + d + .2);
+    last.connect(g); k.bus.route(g, o.pan || 0, o.rv ?? .3, 0); x.start(t); x.stop(t + d + .2);
   };
 }
 function bqFlute(P) { // traverso (souffle, vibrato lent) et flûte à bec (pure, attaque nette)
   return (k, t, m, v, o) => {
     const c = k.bus.ctx, S = bqS(k), f = bqF(m), d = Math.max(.08, o.d || .5), M = k.M, a = Math.min(o.a ?? P.a, d * .45);
     const w = S.wave('fl' + P.id, h => [1, P.h2, P.h3, .02][h - 1] || 0), x = bqOsc(c, f, 0); x.setPeriodicWave(w);
-    const lf = bqOsc(c, 4.8), lg = c.createGain(); lg.gain.setValueAtTime(0, t); lg.gain.setValueAtTime(0, t + .3); lg.gain.linearRampToValueAtTime(P.vib * (1 + 2 * (M.stroke || 0)), t + .8); lf.connect(lg); lg.connect(x.detune);
+    const lg = c.createGain(); lg.gain.setValueAtTime(0, t); lg.gain.setValueAtTime(0, t + .3); lg.gain.linearRampToValueAtTime(P.vib * (1 + 2 * (M.stroke || 0)), t + .8); bqVib(k).connect(lg); lg.connect(x.detune);
     const g = c.createGain(); g.gain.setValueAtTime(0, t); g.gain.linearRampToValueAtTime(v * .85, t + a); g.gain.setValueAtTime(v * .85, t + Math.max(a, d)); g.gain.linearRampToValueAtTime(0, t + d + .1);
     x.connect(g); k.bus.route(g, o.pan || 0, o.rv ?? .32, 0);
-    const s = c.createBufferSource(), bf = c.createBiquadFilter(), bg = c.createGain(); s.buffer = S.wn; bf.type = 'bandpass'; bf.frequency.value = Math.min(9000, f * 2.2); bf.Q.value = 2.5;
-    bg.gain.setValueAtTime(0, t); bg.gain.linearRampToValueAtTime(v * P.br, t + a); bg.gain.setValueAtTime(v * P.br, t + Math.max(a, d)); bg.gain.linearRampToValueAtTime(0, t + d + .1);
-    s.connect(bf); bf.connect(bg); k.bus.route(bg, o.pan || 0, o.rv ?? .3, 0); s.start(t, Math.random() * 1.5); s.stop(t + d + .2);
-    x.start(t); lf.start(t); x.stop(t + d + .2); lf.stop(t + d + .2);
+    if (d > .3) { const s = c.createBufferSource(), bf = c.createBiquadFilter(), bg = c.createGain(); s.buffer = S.wn; bf.type = 'bandpass'; bf.frequency.value = Math.min(9000, f * 2.2); bf.Q.value = 2.5;
+      bg.gain.setValueAtTime(0, t); bg.gain.linearRampToValueAtTime(v * P.br, t + a); bg.gain.setValueAtTime(v * P.br, t + Math.max(a, d)); bg.gain.linearRampToValueAtTime(0, t + d + .1);
+      s.connect(bf); bf.connect(bg); k.bus.route(bg, o.pan || 0, o.rv ?? .3, 0); s.start(t, Math.random() * 1.5); s.stop(t + d + .2) }
+    x.start(t); x.stop(t + d + .2);
   };
 }
-// Orgue positif : jeux de 8', 4' et de quinte, un peu de tremblant, « chiff » du tuyau à l'attaque
+// Orgue positif : jeux de 8', 4' et de quinte dans la table d'harmoniques, « chiff » du tuyau à l'attaque
 function bqOrgan(k, t, m, v, o) {
   const c = k.bus.ctx, S = bqS(k), f = bqF(m), d = Math.max(.1, o.d || .8), M = k.M;
-  const w = S.wave('org', h => [1, .55, .3, .32, 0, .12, 0, .08][h - 1] || 0), x = bqOsc(c, f, 0), y = bqOsc(c, f, 5); x.setPeriodicWave(w); y.setPeriodicWave(w);
+  const w = S.wave('org', h => [1, .55, .3, .32, 0, .12, 0, .08][h - 1] || 0), x = bqOsc(c, f, 0); x.setPeriodicWave(w);
   const lp = c.createBiquadFilter(); lp.type = 'lowpass'; lp.frequency.value = bqCl(f * 7 * (.7 + M.bright * .5), 1200, 8000); lp.Q.value = .4;
-  const g = c.createGain(), tr = c.createGain(), lf = bqOsc(c, 3.6), lg = c.createGain(); lg.gain.value = .06; tr.gain.value = .94; lf.connect(lg); lg.connect(tr.gain);
-  g.gain.setValueAtTime(0, t); g.gain.linearRampToValueAtTime(v * .75, t + .02); g.gain.setValueAtTime(v * .75, t + d); g.gain.linearRampToValueAtTime(0, t + d + .12);
-  x.connect(lp); y.connect(lp); lp.connect(g); g.connect(tr); k.bus.route(tr, o.pan || 0, o.rv ?? .4, 0);
-  for (const n of [x, y, lf]) { n.start(t); n.stop(t + d + .25) }
-  bqN(k, t, 'bandpass', Math.min(9000, f * 4), 3, v * .2, .002, .035, o.pan || 0, 0);
+  const g = c.createGain(); g.gain.setValueAtTime(0, t); g.gain.linearRampToValueAtTime(v * .75, t + .02); g.gain.setValueAtTime(v * .75, t + d); g.gain.linearRampToValueAtTime(0, t + d + .12);
+  x.connect(lp); lp.connect(g); k.bus.route(g, o.pan || 0, o.rv ?? .4, 0); x.start(t); x.stop(t + d + .25);
+  if (d > .3 && v > .12) bqN(k, t, 'bandpass', Math.min(9000, f * 4), 3, v * .2, .002, .035, o.pan || 0, 0);
 }
 // Petite percussion pour les pièces qui se dansent : tambour sur cadre (kick), tambourin (perc, shaker, hat). Absente tant qu'on ne danse pas.
 const BQ_DRUMS = {
