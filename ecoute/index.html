@@ -26,12 +26,12 @@ label{display:flex;align-items:center;gap:10px;color:var(--dim);font:12px ui-mon
 <div class="tr"><button id="prev" aria-label="Pièce précédente">⏮</button><button id="play" aria-label="Lecture">▶</button><button id="next" aria-label="Pièce suivante">⏭</button></div>
 <ol id="list"></ol>
 <label>VOL <input type="range" id="vol" min="0" max="100" value="70"></label>
-<div class="ver">Version du 9/12/2026 à 23 h 50 (Paris)</div>
+<div class="ver">Version du 10/12/2026 à 00 h 01 (Paris)</div>
 </main>
 <script src="moteur.js"></script>
 <script>
 // un fichier par style, chargé seulement quand on le choisit
-const CATALOG=[{id:'ACID',f:'style-acid.js'},{id:'BERLIN',f:'style-berlin.js'},{id:'DUB',f:'style-dub.js'},{id:'SYNTHWAVE',f:'style-synthwave.js'},{id:'BYTE',f:'style-byte.js'},{id:'PULSE',f:'style-pulse.js'},{id:'ONDES',f:'style-ondes.js'},{id:'LOFI',f:'style-lofi.js'},{id:'TINTIN',f:'style-tintin.js'},{id:'GNAWA',f:'style-gnawa.js'},{id:'GAMELAN',f:'style-gamelan.js'},{id:'BRUME',f:'style-brume.js'}];
+const CATALOG=[{id:'ACID',f:'style-acid.js'},{id:'BERLIN',f:'style-berlin.js'},{id:'DUB',f:'style-dub.js'},{id:'SYNTHWAVE',f:'style-synthwave.js'},{id:'BYTE',f:'style-byte.js'},{id:'PULSE',f:'style-pulse.js'},{id:'ONDES',f:'style-ondes.js'},{id:'LOFI',f:'style-lofi.js'},{id:'TINTIN',f:'style-tintin.js'},{id:'GNAWA',f:'style-gnawa.js'},{id:'GAMELAN',f:'style-gamelan.js'},{id:'BRUME',f:'style-brume.js'},{id:'IMPRESSION',f:'style-impression.js'}];
 const $=id=>document.getElementById(id);let ctx,H,E,cur=null,playing=false,auto=true;
 const load=c=>GALET.byId[c.id]?Promise.resolve():new Promise((ok,ko)=>{const s=document.createElement('script');s.src='styles/'+c.f;s.onload=ok;s.onerror=ko;document.head.appendChild(s)});
 CATALOG.forEach(c=>{const b=document.createElement('button');b.textContent=c.id;b.onclick=()=>pick(c,b);c.b=b;$('sty').appendChild(b)});
