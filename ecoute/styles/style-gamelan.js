@@ -40,19 +40,29 @@ const KEN={
 // Voix. Une lame ou un pot de bronze = plusieurs partiels inharmoniques, chacun en PAIRE de deux oscillateurs légèrement
 // désaccordés (pengumbang / pengisep) : c'est l'ombak. Le battement croît avec la fréquence, comme dans un vrai jeu.
 // ---------------------------------------------------------------------------------
+// Allègement temps réel (tablette) : sortie MUTUALISÉE (un panoramique + envois par bus, pas par note), un seul oscillateur par
+// partiel (l'ombak = une paire seulement sur le fondamental), clic de maillet = tampon partagé (aucun filtre créé), partiels
+// inaudibles (durée < 80 ms) supprimés, LFO de vibrato partagé pour suling et rebab.
+const GM_SH=new WeakMap();
+function gmShared(k){const b=k.bus;let S=GM_SH.get(b.out);if(S)return S;const c=b.ctx,sr=c.sampleRate;S={out:{}};GM_SH.set(b.out,S);
+ const n=Math.floor(sr*.03),cb=c.createBuffer(1,n,sr),d=cb.getChannelData(0);let p=0;for(let i=0;i<n;i++){const x=Math.random()*2-1;d[i]=(x-p*.6)*Math.pow(1-i/n,2);p=x}S.click=cb;
+ S.lfo=c.createOscillator();S.lfo.frequency.value=5.1;S.lg=c.createGain();S.lg.gain.value=13;S.lfo.connect(S.lg);S.lfo.start();return S}
+function gmOut(k,pan,rv,dl){const S=gmShared(k),key=Math.round(gmCl(pan||0,-1,1)*8)+'|'+Math.round(rv*20)+'|'+Math.round(dl*20);let g=S.out[key];
+ if(!g){g=k.bus.ctx.createGain();g.gain.value=1;k.route(g,Math.round(gmCl(pan||0,-1,1)*8)/8,rv,dl);S.out[key]=g}return g}
 function gmMal(k,t,f,v,o,S){
- const c=k.bus.ctx,g=c.createGain();g.gain.value=1;
+ const c=k.bus.ctx,H=gmShared(k),out=gmOut(k,o.pan||0,o.rv!=null?o.rv:S.rv,o.dl!=null?o.dl:S.dl);
  const bt=o.bt!=null?o.bt:S.ob?gmCl((o.omb||5)*f/(o.fr||600),.4,18):0;
  const sc=(o.dk||1)*(S.sc||1);let mx=0;
  for(let j=0;j<S.r.length;j++){
-  const fj=f*S.r[j];if(fj>15000)break;const dk=S.dk[j]*sc,gj=c.createGain();
-  gj.gain.setValueAtTime(.0001,t);gj.gain.linearRampToValueAtTime(v*S.a[j]*(bt?.62:1),t+(S.at||.002));gj.gain.exponentialRampToValueAtTime(.0001,t+dk);
-  const a=c.createOscillator();a.frequency.value=fj;a.connect(gj);a.start(t);a.stop(t+dk+.05);
-  if(bt){const b=c.createOscillator();b.frequency.value=fj+bt*Math.sqrt(S.r[j]);b.connect(gj);b.start(t);b.stop(t+dk+.05)}
-  gj.connect(g);if(dk>mx)mx=dk}
- if(S.nz){const n=c.createBufferSource(),bp=c.createBiquadFilter(),ng=c.createGain();n.buffer=k.bus.noise();bp.type='bandpass';bp.frequency.value=gmCl(f*S.nzf,300,9000);bp.Q.value=1.1;
-  ng.gain.setValueAtTime(v*S.nz,t);ng.gain.exponentialRampToValueAtTime(.0001,t+.025);n.connect(bp);bp.connect(ng);ng.connect(g);n.start(t,(Math.abs(Math.sin(f))*.5));n.stop(t+.03)}
- k.route(g,o.pan||0,o.rv!=null?o.rv:S.rv,o.dl!=null?o.dl:S.dl);return mx}
+  const fj=f*S.r[j],dk=S.dk[j]*sc;if(fj>15000||(j>0&&(dk<.08||v*S.a[j]<.012)))break;
+  const gj=c.createGain(),pair=bt&&j==0;
+  gj.gain.setValueAtTime(.0001,t);gj.gain.linearRampToValueAtTime(v*S.a[j]*(pair?.62:1),t+(S.at||.002));gj.gain.exponentialRampToValueAtTime(.0001,t+dk);
+  const a=c.createOscillator();a.frequency.value=fj;a.connect(gj);a.start(t);a.stop(t+dk+.03);
+  if(pair){const b=c.createOscillator();b.frequency.value=fj+bt;b.connect(gj);b.start(t);b.stop(t+dk+.03)}
+  gj.connect(out);if(dk>mx)mx=dk}
+ if(S.nz&&v*S.nz>.012){const n=c.createBufferSource(),ng=c.createGain();n.buffer=H.click;n.playbackRate.value=gmCl(f*S.nzf/2000,.3,4);
+  ng.gain.value=v*S.nz*2;n.connect(ng);ng.connect(out);n.start(t);}
+ return mx}
 // spécifications : r = rapports de partiels, a = amplitudes, dk = durées (s), ob = ombak, nz = clic de maillet, at = attaque
 const SPEC={
  slenthem:{sc:1.7,r:[1,2.76,5.4],a:[1,.32,.1],dk:[3.4,1.5,.45],ob:1,nz:.25,nzf:3,at:.003,rv:.4,dl:0},
@@ -68,31 +78,27 @@ const SPEC={
  kethuk:{r:[1,1.6,2.4],a:[1,.6,.3],dk:[.2,.11,.06],ob:0,nz:.8,nzf:3,rv:.2,dl:0}};
 const gmV=n=>(k,t,m,v,o={})=>{const f=o.f||gmMtof(m);return gmMal(k,t,f,v,o,SPEC[n])};
 
-// suling : flûte de bambou, souffle et vibrato qui arrive doucement
-function gmSuling(k,t,m,v,o={}){const c=k.bus.ctx,f=o.f||gmMtof(m),d=Math.max(.3,o.d||1.2);
- const a=c.createOscillator(),b=c.createOscillator(),bg=c.createGain(),l=c.createOscillator(),lg=c.createGain(),g=c.createGain(),n=c.createBufferSource(),nf=c.createBiquadFilter(),ng=c.createGain();
- a.type='sine';a.frequency.value=f;b.type='triangle';b.frequency.value=f*2;bg.gain.value=.2;l.frequency.value=5;lg.gain.setValueAtTime(0,t);lg.gain.linearRampToValueAtTime(f*.008,t+d*.5);
- l.connect(lg);lg.connect(a.frequency);lg.connect(b.frequency);a.connect(g);b.connect(bg);bg.connect(g);
- n.buffer=k.bus.noise();n.loop=true;nf.type='bandpass';nf.frequency.value=f*2.1;nf.Q.value=3;ng.gain.value=.32;n.connect(nf);nf.connect(ng);ng.connect(g);
- g.gain.setValueAtTime(0,t);g.gain.linearRampToValueAtTime(v,t+.08);g.gain.setValueAtTime(v*.85,t+d*.7);g.gain.linearRampToValueAtTime(0,t+d);
- for(const x of[a,b,l,n]){x.start(t);x.stop(t+d+.05)}k.route(g,o.pan||.3,.5,.15)}
-// rebab : archet nasal, glissé d'attaque, vibrato lent
-function gmRebab(k,t,m,v,o={}){const c=k.bus.ctx,f=o.f||gmMtof(m),d=Math.max(.4,o.d||1.5);
- const a=c.createOscillator(),b=c.createOscillator(),l=c.createOscillator(),lg=c.createGain(),bp=c.createBiquadFilter(),lp=c.createBiquadFilter(),g=c.createGain();
- a.type='sawtooth';b.type='sawtooth';b.detune.value=7;a.frequency.setValueAtTime(f*.982,t);a.frequency.setTargetAtTime(f,t,.05);b.frequency.setValueAtTime(f*.982,t);b.frequency.setTargetAtTime(f,t,.05);
- l.frequency.value=5.2;lg.gain.setValueAtTime(0,t);lg.gain.linearRampToValueAtTime(f*.007,t+d*.6);l.connect(lg);lg.connect(a.frequency);lg.connect(b.frequency);
- bp.type='bandpass';bp.frequency.value=1150;bp.Q.value=1.6;lp.type='lowpass';lp.frequency.value=3200;
- a.connect(bp);b.connect(bp);bp.connect(lp);lp.connect(g);g.gain.setValueAtTime(0,t);g.gain.linearRampToValueAtTime(v*.5,t+.14);g.gain.setValueAtTime(v*.5,t+d*.75);g.gain.linearRampToValueAtTime(0,t+d);
- for(const x of[a,b,l]){x.start(t);x.stop(t+d+.05)}k.route(g,o.pan||-.3,.45,.1)}
-// kendang : tambour à deux peaux (dung grave, tak sec, tong)
-function gmKendang(k,t,m,v,o={}){const c=k.bus.ctx,ty=o.typ||'D',g=c.createGain();
- const tone=(f0,f1,dk,vv)=>{const s=c.createOscillator(),e=c.createGain();s.frequency.setValueAtTime(f0,t);s.frequency.exponentialRampToValueAtTime(f1,t+dk*.5);e.gain.setValueAtTime(vv,t);e.gain.exponentialRampToValueAtTime(.0001,t+dk);s.connect(e);e.connect(g);s.start(t);s.stop(t+dk+.02)};
- const nz=(type,fr,q,dk,vv)=>{const n=c.createBufferSource(),f=c.createBiquadFilter(),e=c.createGain();n.buffer=k.bus.noise();f.type=type;f.frequency.value=fr;f.Q.value=q;e.gain.setValueAtTime(vv,t);e.gain.exponentialRampToValueAtTime(.0001,t+dk);n.connect(f);f.connect(e);e.connect(g);n.start(t,Math.random()*.4);n.stop(t+dk+.02)};
- if(ty=='D'||ty=='d'){const a=ty=='D'?1:.5;tone(150,92,.3,v*a);nz('lowpass',500,.7,.06,v*.4*a)}
- else if(ty=='T'||ty=='t'){const a=ty=='T'?1:.5;nz('bandpass',3000,1.2,.055,v*.9*a);tone(900,640,.04,v*.35*a)}
- else if(ty=='o'){tone(330,250,.14,v*.8);nz('bandpass',1500,1,.05,v*.3)}
- else{nz('highpass',4200,.8,.025,v)}
- k.route(g,o.pan||.1,.18,0)}
+// suling : flûte de bambou, souffle (seulement sur les notes longues), vibrato par LFO partagé
+function gmSuling(k,t,m,v,o={}){const c=k.bus.ctx,f=o.f||gmMtof(m),d=Math.max(.3,o.d||1.2),H=gmShared(k),out=gmOut(k,o.pan||.3,.5,.15);
+ const a=c.createOscillator(),g=c.createGain();a.type='sine';a.frequency.value=f;H.lg.connect(a.detune);a.connect(g);
+ g.gain.setValueAtTime(0,t);g.gain.linearRampToValueAtTime(v*1.2,t+.08);g.gain.setValueAtTime(v,t+d*.7);g.gain.linearRampToValueAtTime(0,t+d);
+ a.start(t);a.stop(t+d+.05);a.onended=()=>{try{H.lg.disconnect(a.detune)}catch(e){}};
+ if(d>.9){const n=c.createBufferSource(),ng=c.createGain();n.buffer=H.click;n.loop=true;n.playbackRate.value=.9;ng.gain.setValueAtTime(0,t);ng.gain.linearRampToValueAtTime(v*.5,t+.1);ng.gain.linearRampToValueAtTime(0,t+d);n.connect(ng);ng.connect(out);n.start(t);n.stop(t+d+.05)}
+ g.connect(out)}
+// rebab : archet nasal, une dent de scie, glissé d'attaque, un seul filtre statique
+function gmRebab(k,t,m,v,o={}){const c=k.bus.ctx,f=o.f||gmMtof(m),d=Math.max(.4,o.d||1.5),H=gmShared(k),out=gmOut(k,o.pan||-.3,.45,.1);
+ const a=c.createOscillator(),bp=c.createBiquadFilter(),g=c.createGain();a.type='sawtooth';a.frequency.setValueAtTime(f*.982,t);a.frequency.setTargetAtTime(f,t,.05);
+ H.lg.connect(a.detune);bp.type='bandpass';bp.frequency.value=1500;bp.Q.value=.9;
+ a.connect(bp);bp.connect(g);g.gain.setValueAtTime(0,t);g.gain.linearRampToValueAtTime(v*.85,t+.14);g.gain.setValueAtTime(v*.85,t+d*.75);g.gain.linearRampToValueAtTime(0,t+d);
+ a.start(t);a.stop(t+d+.05);a.onended=()=>{try{H.lg.disconnect(a.detune)}catch(e){}};g.connect(out)}
+// kendang : tambour à deux peaux (dung grave, tak sec, tong) ; claquements = tampon partagé
+function gmKendang(k,t,m,v,o={}){const c=k.bus.ctx,ty=o.typ||'D',H=gmShared(k),out=gmOut(k,o.pan||.1,.18,0);
+ const tone=(f0,f1,dk,vv)=>{const s=c.createOscillator(),e=c.createGain();s.frequency.setValueAtTime(f0,t);s.frequency.exponentialRampToValueAtTime(f1,t+dk*.5);e.gain.setValueAtTime(vv,t);e.gain.exponentialRampToValueAtTime(.0001,t+dk);s.connect(e);e.connect(out);s.start(t);s.stop(t+dk+.02)};
+ const tk=(rate,vv)=>{const n=c.createBufferSource(),e=c.createGain();n.buffer=H.click;n.playbackRate.value=rate;e.gain.value=vv*.55;n.connect(e);e.connect(out);n.start(t)};
+ if(ty=='D'||ty=='d'){const a=ty=='D'?1:.5;tone(150,92,.3,v*a);tk(.35,v*.4*a)}
+ else if(ty=='T'||ty=='t'){const a=ty=='T'?1:.5;tk(1.5,v*.9*a);tone(900,640,.04,v*.35*a)}
+ else if(ty=='o'){tone(330,250,.14,v*.8);tk(.8,v*.3)}
+ else tk(3,v)}
 // registre des voix propres : chaque nom peut figurer dans ens (rôle → instrument)
 const GM=1.7,gw=fn=>(k,t,m,v,o)=>fn(k,t,m,v*GM,o);
 const VOICES0={slenthem:gmV('slenthem'),saron:gmV('saron'),peking:gmV('peking'),gender:gmV('gender'),bonang:gmV('bonang'),gangsa:gmV('gangsa'),gambang:gmV('gambang'),
