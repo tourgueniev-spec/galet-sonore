@@ -420,7 +420,9 @@ GALET.standalone = function (ctx, opt = {}) {
   const master = ctx.createGain(); master.gain.value = opt.vol ?? .6;
   const comp = ctx.createDynamicsCompressor(); comp.threshold.value = -12; comp.ratio.value = 4;
   const tapeF = ctx.createBiquadFilter(); tapeF.type = 'lowpass'; tapeF.frequency.value = 20000;
-  master.connect(tapeF); tapeF.connect(comp); comp.connect(ctx.destination);
+  master.connect(tapeF); tapeF.connect(comp);
+  // limiteur final : empêche la saturation numérique (crachotements) quand plusieurs voix s'additionnent
+  const lim = ctx.createDynamicsCompressor(); lim.threshold.value = -3; lim.knee.value = 0; lim.ratio.value = 20; lim.attack.value = .002; lim.release.value = .12; comp.connect(lim); lim.connect(ctx.destination);
   const dry = ctx.createGain(); dry.connect(master);
   const rev = ctx.createConvolver(), len = ctx.sampleRate * 2.8, ir = ctx.createBuffer(2, len, ctx.sampleRate); const r = rng(3);
   for (let c = 0; c < 2; c++) { const d = ir.getChannelData(c); let lp = 0; for (let i = 0; i < len; i++) { const x = i / len; lp += .7 * ((r() * 2 - 1) - lp); d[i] = lp * Math.pow(1 - x, 2.4) } }
