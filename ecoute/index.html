@@ -36,7 +36,7 @@ const $=id=>document.getElementById(id);let ctx,H,E,cur=null,playing=false,auto=
 const load=c=>GALET.byId[c.id]?Promise.resolve():new Promise((ok,ko)=>{const s=document.createElement('script');s.src='styles/'+c.f;s.onload=ok;s.onerror=ko;document.head.appendChild(s)});
 CATALOG.forEach(c=>{const b=document.createElement('button');b.textContent=c.id;b.onclick=()=>pick(c,b);c.b=b;$('sty').appendChild(b)});
 const NOTES=['C','C#','D','D#','E','F','F#','G','G#','A','A#','B'];
-function boot(){if(ctx)return;ctx=new AudioContext();H=GALET.standalone(ctx,{vol:$('vol').value/100*.86,onPiece:()=>show()});E=H.E}
+function boot(){if(ctx)return;ctx=new AudioContext({latencyHint:'playback'});H=GALET.standalone(ctx,{vol:$('vol').value/100*.86,onPiece:()=>show()});E=H.E;setInterval(()=>{if(E.cur&&ctx.state=='running')H.tick(ctx.currentTime+.35)},50)}
 async function pick(c,b){boot();b.disabled=true;try{await load(c)}catch(e){b.disabled=false;return}b.disabled=false;
   CATALOG.forEach(x=>x.b.classList.toggle('on',x===c));cur=c;start(0)}
 function start(i){const def=GALET.byId[cur.id];ctx.resume();
