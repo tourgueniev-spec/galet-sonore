@@ -23,74 +23,71 @@ function adsr(g, t, a, v, sus, hold, rel) { g.gain.setValueAtTime(0, t); g.gain.
 // Voix : (k, t, midi, vel, o) ; o = {d durée, a attaque, pan, rv, dl, sl glissé (demi-tons), ds double corde, acc accent}
 // ---------------------------------------------------------------------------------------------
 const V = {};
-V.flute = (k, t, m, v, o) => { const c = k.bus.ctx, f = mtof(m), d = o.d || .3, a = o.a ?? .03, end = t + a + d, g = c.createGain(), lp = c.createBiquadFilter();
-  lp.type = 'lowpass'; lp.frequency.value = Math.min(9000, 900 + f * 4.5 * kb(k)); lp.Q.value = .4; const os = [];
-  [['sine', 1, 1], ['triangle', 1, .28], ['sine', 2, .08 + .14 * cl((m - 62) / 18)], ['sine', 3, .03]].forEach(([ty, r, a1]) => { const x = c.createOscillator(), gg = c.createGain(); x.type = ty;
-    if (o.sl) { x.frequency.setValueAtTime(f * r * Math.pow(2, -o.sl / 12), t); x.frequency.exponentialRampToValueAtTime(f * r, t + .08) } else x.frequency.value = f * r;
-    gg.gain.value = a1; x.connect(gg); gg.connect(lp); x.start(t); x.stop(end + .25); os.push(x) });
-  vibrato(k, t, os, d, 5.1, 9, .3);
-  const nb = noiseBurst(k, t, f * 2.6, 1.6, 1, d + a + .1); nb.gain.cancelScheduledValues(t); nb.gain.setValueAtTime(0, t); nb.gain.linearRampToValueAtTime(v * .16, t + .012); nb.gain.setTargetAtTime(v * .06, t + .02, .05); nb.gain.setTargetAtTime(0, end, .03); nb.connect(lp);
+// Voix allégées pour le temps réel (tablette) : un oscillateur par note (harmoniques dans une onde précalculée), un filtre statique par note,
+// un seul vibrato partagé par tous les instruments du bus, du bruit seulement sur les notes longues.
+function vib(k) { const s = sh(k); if (s.vib) return s.vib; const c = k.bus.ctx, l = c.createOscillator(), g = c.createGain(); l.frequency.value = 5.3; g.gain.value = 9; l.connect(g); l.start(); return (s.vib = g) }
+function one(k, t, f, end, pw, type, o, lp, v0) { const c = k.bus.ctx, x = c.createOscillator(); if (pw) x.setPeriodicWave(pw); else x.type = type;
+  if (o.sl) { x.frequency.setValueAtTime(f * Math.pow(2, -o.sl / 12), t); x.frequency.exponentialRampToValueAtTime(f, t + .08) } else x.frequency.value = f;
+  if ((o.d || 0) >= .3 && v0) vib(k).connect(x.detune); x.connect(lp); x.start(t); x.stop(end); return x }
+function lpf(c, fq, q) { const lp = c.createBiquadFilter(); lp.type = 'lowpass'; lp.frequency.value = fq; lp.Q.value = q; return lp }
+const nz = (k, t, fq, q, v, d) => { const g = noiseBurst(k, t, fq, q, v, d); return g };
+V.flute = (k, t, m, v, o) => { const c = k.bus.ctx, f = mtof(m), d = o.d || .3, a = o.a ?? .03, end = t + a + d, g = c.createGain(), lp = lpf(c, Math.min(9000, 900 + f * 4.5 * kb(k)), .4);
+  one(k, t, f, end + .15, wave(k, 'fl', [1, .16, .06, .02]), 0, o, lp, 1);
+  if (d > .25) nz(k, t, f * 2.6, 1.6, v * .1, Math.min(d, .5)).connect(lp);
   adsr(g, t, a, v, .8, end, .035); lp.connect(g); out(k, g, o, .3, .06, -.1) };
-V.whistle = (k, t, m, v, o) => { const c = k.bus.ctx, f = mtof(m), d = o.d || .25, a = o.a ?? .012, end = t + a + d, g = c.createGain(), lp = c.createBiquadFilter(); lp.type = 'lowpass'; lp.frequency.value = Math.min(10000, 1500 + f * 3 * kb(k)); lp.Q.value = .5;
-  [[1, 1], [2, .22], [3, .07]].forEach(([r, a1]) => { const x = c.createOscillator(), gg = c.createGain(); x.type = 'sine'; if (o.sl) { x.frequency.setValueAtTime(f * r * Math.pow(2, -o.sl / 12), t); x.frequency.exponentialRampToValueAtTime(f * r, t + .06) } else x.frequency.value = f * r; gg.gain.value = a1; x.connect(gg); gg.connect(lp); x.start(t); x.stop(end + .2) });
-  noiseBurst(k, t, f * 3.2, 3, v * .25, .05).connect(lp); noiseBurst(k, t, f * 2, 2, v * .05, d + a).connect(lp);
+V.whistle = (k, t, m, v, o) => { const c = k.bus.ctx, f = mtof(m), d = o.d || .25, a = o.a ?? .012, end = t + a + d, g = c.createGain(), lp = lpf(c, Math.min(10000, 1500 + f * 3 * kb(k)), .5);
+  one(k, t, f, end + .12, wave(k, 'wh', [1, .2, .06]), 0, o, lp, 1);
+  if (d > .2) nz(k, t, f * 3.2, 3, v * .15, .05).connect(lp);
   adsr(g, t, a, v * .95, .85, end, .03); lp.connect(g); out(k, g, o, .28, .05, -.1) };
 V.fiddle = (k, t, m, v, o) => { const c = k.bus.ctx, d = o.d || .3, a = o.acc ? .012 : (o.a ?? .035), end = t + a + d, g = c.createGain(), pitches = o.ds ? [m, m + o.ds] : [m];
-  const b1 = c.createBiquadFilter(), b2 = c.createBiquadFilter(); b1.type = b2.type = 'peaking'; b1.frequency.value = 330; b1.gain.value = 4; b1.Q.value = 1.2; b2.frequency.value = 1150; b2.gain.value = 6; b2.Q.value = 1.4;
-  const lp = c.createBiquadFilter(); lp.type = 'lowpass'; lp.Q.value = .5; lp.frequency.value = Math.min(5200, 800 + mtof(m) * 5.5 * kb(k)); lp.connect(b1); b1.connect(b2); b2.connect(g); const os = [];
-  pitches.forEach((p, j) => { const f = mtof(p);
-    [-5, 5].forEach(det => { const x = c.createOscillator(), gg = c.createGain(); x.type = 'sawtooth'; if (o.sl && !j) { x.frequency.setValueAtTime(f * Math.pow(2, -o.sl / 12), t); x.frequency.exponentialRampToValueAtTime(f, t + .09) } else x.frequency.value = f; x.detune.value = det; gg.gain.value = j ? .5 : 1; x.connect(gg); gg.connect(lp); x.start(t); x.stop(end + .25); os.push(x) }) });
-  vibrato(k, t, os, d, 5.7, 12, .22);
-  const nb = noiseBurst(k, t, mtof(m) * 2.2, .9, 1, d + a + .1); nb.gain.cancelScheduledValues(t); nb.gain.setValueAtTime(0, t); nb.gain.linearRampToValueAtTime(v * (o.acc ? .22 : .05), t + .01); nb.gain.setTargetAtTime(v * .035, t + .03, .06); nb.gain.setTargetAtTime(0, end, .03); nb.connect(lp);
+  const pk = c.createBiquadFilter(); pk.type = 'peaking'; pk.frequency.value = 1000; pk.gain.value = 5; pk.Q.value = 1;
+  const lp = lpf(c, Math.min(5200, 800 + mtof(m) * 5.5 * kb(k)), .5); lp.connect(pk); pk.connect(g);
+  pitches.forEach((p, j) => { const x = one(k, t, mtof(p), end + .2, 0, 'sawtooth', o, lp, !j); if (j) x.detune.value = 4 });
+  if (o.acc && d > .2) nz(k, t, mtof(m) * 2.2, .9, v * .12, .06).connect(lp);
   adsr(g, t, a, v * .5, .9, end, .05); out(k, g, o, .24, .05, .05) };
-V.uilleann = (k, t, m, v, o) => { const c = k.bus.ctx, f = mtof(m), d = o.d || .3, a = o.a ?? .02, end = t + a + d, g = c.createGain(), lp = c.createBiquadFilter(); lp.type = 'lowpass'; lp.frequency.value = Math.min(4200, 1400 + f * 3 * kb(k)); lp.Q.value = .8;
-  const f1 = c.createBiquadFilter(), f2 = c.createBiquadFilter(), mix = c.createGain(); f1.type = f2.type = 'bandpass'; f1.frequency.value = 780; f1.Q.value = 3.5; f2.frequency.value = 2100; f2.Q.value = 4;
-  [['sawtooth', 0], ['square', 4]].forEach(([ty, det]) => { const x = c.createOscillator(); x.type = ty; x.frequency.value = f; x.detune.value = det; x.connect(lp); x.connect(f1); x.connect(f2); x.start(t); x.stop(end + .2) });
-  const dry = c.createGain(); dry.gain.value = .5; lp.connect(dry); dry.connect(mix); f1.connect(mix); f2.connect(mix); mix.gain.value = .6;
-  adsr(g, t, a, v * .7, .95, end, .03); mix.connect(g); out(k, g, o, .22, .04, .1) };
-V.accordion = (k, t, m, v, o) => { const c = k.bus.ctx, f = mtof(m), d = o.d || .3, a = o.a ?? .03, end = t + a + d, g = c.createGain(), lp = c.createBiquadFilter(); lp.type = 'lowpass'; lp.frequency.value = Math.min(4600, 1200 + f * 4 * kb(k)); lp.Q.value = .5;
-  [['sawtooth', -9], ['sawtooth', 0], ['square', 9]].forEach(([ty, det], i) => { const x = c.createOscillator(), gg = c.createGain(); x.type = ty; x.frequency.value = f; x.detune.value = det; gg.gain.value = i == 1 ? .5 : .35; x.connect(gg); gg.connect(lp); x.start(t); x.stop(end + .25) });
-  const x2 = c.createOscillator(), g2 = c.createGain(); x2.type = 'sine'; x2.frequency.value = f * 2; g2.gain.value = .18; x2.connect(g2); g2.connect(lp); x2.start(t); x2.stop(end + .25);
-  adsr(g, t, a, v * .55, .9, end, .06); lp.connect(g); out(k, g, o, .22, .04, -.2) };
+V.uilleann = (k, t, m, v, o) => { const c = k.bus.ctx, f = mtof(m), d = o.d || .3, a = o.a ?? .02, end = t + a + d, g = c.createGain(), lp = lpf(c, Math.min(4200, 1400 + f * 3 * kb(k)), .8);
+  const pk = c.createBiquadFilter(); pk.type = 'peaking'; pk.frequency.value = 900; pk.gain.value = 9; pk.Q.value = 2.5; lp.connect(pk);
+  one(k, t, f, end + .12, wave(k, 'uil', [1, .7, .55, .45, .4, .3, .22, .16, .1]), 0, {}, lp, 0);
+  adsr(g, t, a, v * .7, .95, end, .03); pk.connect(g); out(k, g, o, .22, .04, .1) };
+V.accordion = (k, t, m, v, o) => { const c = k.bus.ctx, f = mtof(m), d = o.d || .3, a = o.a ?? .03, end = t + a + d, g = c.createGain(), lp = lpf(c, Math.min(4600, 1200 + f * 4 * kb(k)), .5);
+  const x = one(k, t, f, end + .2, 0, 'sawtooth', {}, lp, 0); x.detune.value = -8; const y = one(k, t, f, end + .2, wave(k, 'acc', [1, .3, .1]), 0, {}, lp, 0); y.detune.value = 8;
+  adsr(g, t, a, v * .5, .9, end, .06); lp.connect(g); out(k, g, o, .22, .04, -.2) };
 function plk(k, t, m, v, o, P) { const c = k.bus.ctx, f = mtof(m); let dec = P.dec * cl(1 + (52 - m) / 50, .6, 1.8); if (o.d && P.damp) dec = Math.min(dec, Math.max(.12, o.d * 2.2));
-  const g = c.createGain(), lp = c.createBiquadFilter(); lp.type = 'lowpass'; lp.Q.value = P.q || .7;
-  lp.frequency.setValueAtTime(Math.min(14000, P.f0 * kb(k) * (.5 + v * 2)), t); lp.frequency.exponentialRampToValueAtTime(Math.max(300, P.f1), t + dec * .5);
+  const g = c.createGain(), lp = lpf(c, Math.min(9000, Math.max(300, (P.f0 * P.f1) ** .5 * kb(k) * (.6 + v * 1.6))), P.q || .7);
   g.gain.setValueAtTime(0, t); g.gain.linearRampToValueAtTime(v * P.g, t + .003); g.gain.setTargetAtTime(0, t + .004, dec / 4.2);
-  const w = wave(k, P.key, P.w), n = P.dbl ? 2 : 1, stop = t + dec * 1.6 + .1;
-  for (let i = 0; i < n; i++) { const x = c.createOscillator(); x.setPeriodicWave(w); x.frequency.value = f; x.detune.value = i ? P.dbl : (P.dbl ? -P.dbl : 0); x.connect(lp); x.start(t); x.stop(stop) }
-  if (P.oct) { const x = c.createOscillator(), gg = c.createGain(); x.type = 'sine'; x.frequency.value = f * 2; gg.gain.value = P.oct; x.connect(gg); gg.connect(lp); x.start(t); x.stop(stop) }
-  lp.connect(g); if (P.click) noiseBurst(k, t, 2800, 1, v * P.click * .25, .012).connect(g);
-  out(k, g, o, P.rv, P.dl, 0) }
-const HARP = { key: 'harp', w: [1, .55, .4, .25, .15, .09, .05], f0: 5200, f1: 800, dec: 2.4, g: .55, rv: .35, dl: .12, click: .5 };
+  const x = c.createOscillator(); x.setPeriodicWave(wave(k, P.key, P.w)); x.frequency.value = f; x.connect(lp); x.start(t); x.stop(t + dec * 1.3 + .1);
+  lp.connect(g); out(k, g, o, P.rv, P.dl, 0) }
+const HARP = { key: 'harp', w: [1, .55, .4, .25, .15, .09, .05], f0: 5200, f1: 800, dec: 2.2, g: .55, rv: .35, dl: .12 };
 V.harp = (k, t, m, v, o) => plk(k, t, m, v, o, HARP);
 V.harpL = (k, t, m, v, o) => plk(k, t, m, v * 1.1, o, HARP);
-V.bouzouki = (k, t, m, v, o) => plk(k, t, m, v, o, { key: 'bzk', w: [1, .6, .42, .3, .22, .16, .11, .08], f0: 3200, f1: 650, dec: 1, g: .5, dbl: 5, oct: .22, rv: .22, dl: .08, click: .8, damp: 1 });
-V.guitar = (k, t, m, v, o) => plk(k, t, m, v, o, { key: 'gtr', w: [1, .5, .3, .18, .1, .06], f0: 2400, f1: 500, dec: 1.2, g: .55, rv: .2, dl: .06, click: .6, damp: 1 });
-V.banjo = (k, t, m, v, o) => plk(k, t, m, v * 1.05, o, { key: 'bnj', w: [1, .9, .7, .5, .4, .3, .25, .2], f0: 5600, f1: 1800, dec: .32, g: .5, q: 1.2, rv: .16, dl: .05, click: 1.4, damp: 1 });
-V.bourdon = (k, t, m, v, o) => { const c = k.bus.ctx, f = mtof(m), d = o.d || 4, g = c.createGain(), lp = c.createBiquadFilter(); lp.type = 'lowpass'; lp.frequency.value = 420 + 400 * k.M.bright; lp.Q.value = .6;
-  [[1, -4], [1, 4], [2, 0], [1.5, -3]].forEach(([r, det], i) => { const x = c.createOscillator(), gg = c.createGain(); x.type = 'sawtooth'; x.frequency.value = f * r; x.detune.value = det; gg.gain.value = i > 1 ? .22 : .5; x.connect(gg); gg.connect(lp); x.start(t); x.stop(t + d + 2.5) });
+V.bouzouki = (k, t, m, v, o) => plk(k, t, m, v, o, { key: 'bzk', w: [1, .6, .42, .3, .22, .16, .11, .08, .3], f0: 3200, f1: 650, dec: 1, g: .5, rv: .22, dl: .08, damp: 1 });
+V.guitar = (k, t, m, v, o) => plk(k, t, m, v, o, { key: 'gtr', w: [1, .5, .3, .18, .1, .06], f0: 2400, f1: 500, dec: 1.2, g: .55, rv: .2, dl: .06, damp: 1 });
+V.banjo = (k, t, m, v, o) => plk(k, t, m, v * 1.05, o, { key: 'bnj', w: [1, .9, .7, .5, .4, .3, .25, .2], f0: 5600, f1: 1800, dec: .32, g: .5, q: 1.2, rv: .16, dl: .05, damp: 1 });
+V.bourdon = (k, t, m, v, o) => { const c = k.bus.ctx, f = mtof(m), d = o.d || 4, g = c.createGain(), lp = lpf(c, 420 + 400 * k.M.bright, .6);
+  const x = c.createOscillator(), y = c.createOscillator(); x.setPeriodicWave(wave(k, 'bd', [1, .6, .4, .5, .2, .15])); y.type = 'sawtooth'; x.frequency.value = f; y.frequency.value = f * 1.5; x.detune.value = -4; y.detune.value = 3;
+  const gy = c.createGain(); gy.gain.value = .25; x.connect(lp); y.connect(gy); gy.connect(lp); x.start(t); y.start(t); x.stop(t + d + 2.5); y.stop(t + d + 2.5);
   g.gain.setValueAtTime(0, t); g.gain.linearRampToValueAtTime(v, t + 1.1); g.gain.setValueAtTime(v, t + d); g.gain.setTargetAtTime(0, t + d, .5); lp.connect(g); out(k, g, o, .25, 0, 0); if (o.reg) o.reg.push(g) };
 V.foot = (k, t, m, v, o) => { const c = k.bus.ctx, x = c.createOscillator(), g = c.createGain(); x.frequency.setValueAtTime(95, t); x.frequency.exponentialRampToValueAtTime(52, t + .07); g.gain.setValueAtTime(0, t); g.gain.linearRampToValueAtTime(v * .9, t + .002); g.gain.exponentialRampToValueAtTime(.0001, t + .12);
-  x.connect(g); x.start(t); x.stop(t + .15); noiseBurst(k, t, 300, .8, v * .5, .05, 'lowpass').connect(g); out(k, g, o, .1, 0, .15) };
+  x.connect(g); x.start(t); x.stop(t + .15); out(k, g, o, .1, 0, .15) };
 // seconde voix (préfixe x) : mêmes instruments, jouée en doublure décalée
 ['flute', 'whistle', 'fiddle', 'uilleann', 'accordion', 'banjo'].forEach(n => { V['x' + n] = V[n] });
 V.accC = V.accordion;
 
 // Bodhrán : kick = baguette vers le bas, snare = vers le haut, hat = effleurement, rim = cadre, tom = main gauche
-function skin(k, t, v, f0, f1, d, nz, pan) { const c = k.bus.ctx, x = c.createOscillator(), x2 = c.createOscillator(), g = c.createGain(), g2 = c.createGain();
-  x.frequency.setValueAtTime(f0, t); x.frequency.exponentialRampToValueAtTime(f1, t + .08); x2.type = 'triangle'; x2.frequency.setValueAtTime(f0 * 1.65, t); x2.frequency.exponentialRampToValueAtTime(f1 * 1.65, t + .06); g2.gain.value = .25;
-  g.gain.setValueAtTime(0, t); g.gain.linearRampToValueAtTime(v, t + .002); g.gain.exponentialRampToValueAtTime(.0001, t + d); x.connect(g); x2.connect(g2); g2.connect(g); x.start(t); x.stop(t + d + .05); x2.start(t); x2.stop(t + d + .05);
-  if (nz) noiseBurst(k, t, 420, 1, v * nz, .03).connect(g); k.route(g, pan, .14, 0) }
+function skin(k, t, v, f0, f1, d, nzv, pan) { const c = k.bus.ctx, x = c.createOscillator(), g = c.createGain();
+  x.frequency.setValueAtTime(f0, t); x.frequency.exponentialRampToValueAtTime(f1, t + .08);
+  g.gain.setValueAtTime(0, t); g.gain.linearRampToValueAtTime(v, t + .002); g.gain.exponentialRampToValueAtTime(.0001, t + d); x.connect(g); x.start(t); x.stop(t + d + .05);
+  if (nzv && v > .3) noiseBurst(k, t, 420, 1, v * nzv, .03).connect(g); k.route(g, pan, .14, 0) }
 G.DRUMS.irlande = {
   kick: (k, t, v, o) => skin(k, t, v * 1.15, o.f || 112, (o.f || 112) * .6, .34, .55, .05),
   snare: (k, t, v, o) => skin(k, t, v * .8, (o.f || 112) * 1.55, (o.f || 112) * 1.25, .16, .7, .1),
-  hat: (k, t, v) => { k.route(noiseBurst(k, t, 1700, 1.5, v * .8, .03), .1, .1, 0); skin(k, t, v * .35, 240, 210, .04, 0, .1) },
+  hat: (k, t, v) => k.route(noiseBurst(k, t, 1700, 1.5, v * .9, .03), .1, .1, 0),
   ohat: (k, t, v) => k.route(noiseBurst(k, t, 1600, 1.2, v * .6, .09), .1, .1, 0),
-  rim: (k, t, v) => { k.route(noiseBurst(k, t, 2300, 5, v * 1.2, .05), .1, .08, 0); skin(k, t, v * .3, 520, 480, .04, 0, .1) },
-  tom: (k, t, v, o) => skin(k, t, v, o.f || 130, (o.f || 130) * .8, .22, .5, o.pan || .1),
+  rim: (k, t, v) => k.route(noiseBurst(k, t, 2300, 5, v * 1.3, .05), .1, .08, 0),
+  tom: (k, t, v, o) => skin(k, t, v, o.f || 130, (o.f || 130) * .8, .22, 0, o.pan || .1),
   perc: (k, t, v, o) => V.foot(k, t, 0, v, o),
-  shaker: (k, t, v) => { for (let j = 0; j < 2; j++) k.route(noiseBurst(k, t + j * .02, 1500, 3, v * .5, .02), .2, .05, 0) },
-  clap: (k, t, v) => { for (let j = 0; j < 3; j++) k.route(noiseBurst(k, t + j * .012, 1500, 3, v * .4, .015), .2, .05, 0) },
+  shaker: (k, t, v) => k.route(noiseBurst(k, t, 1500, 3, v * .6, .03), .2, .05, 0),
+  clap: (k, t, v) => { for (let j = 0; j < 2; j++) k.route(noiseBurst(k, t + j * .012, 1500, 3, v * .5, .015), .2, .05, 0) },
   crash: () => { },
 };
 
@@ -280,5 +277,5 @@ function airStep(k, st, pos) {
   if (k.s == 0 && x.bed && k.lay('h')) [0, 2, 4].forEach((d, i) => k.note('accC', k.t, k.deg(ch + d, st.mo), .035, { d: k.spb * sd * .98, a: .5, pan: -.25 + i * .1, nr: 1 }));
 }
 // Coût ESP32 (budget 12 voix) : 3 à 5 instruments par pièce, sans échantillon. Harpe, bouzouki, guitare, banjo = une onde précalculée + 1 filtre ;
-// bodhrán = 2 oscillateurs + bruit ; bourdon = une voix de 4 oscillateurs. Les ornements (cuts, rolls) ont la priorité 1 : ils sautent d'abord quand le budget est plein.
+// bodhrán = 1 oscillateur (+ bruit sur les coups forts) ; bourdon = une voix de 2 oscillateurs. Les ornements (cuts, rolls) ont la priorité 1 : ils sautent d'abord quand le budget est plein.
 })();
